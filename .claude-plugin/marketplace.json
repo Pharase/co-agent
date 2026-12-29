@@ -1,0 +1,13 @@
+{
+  "name": "co-agent",
+  "description": "Claude as lead of a team of coding agents.",
+  "owner": { "name": "Pharase" },
+  "plugins": [
+    {
+      "name": "co-agent",
+      "displayName": "Co-Agent",
+      "source": "./",
+      "description": "Claude splits the task, hands parts to Codex, Copilot, Antigravity, CodeGPT, a second Claude account and a local Ollama model, and reviews the results."
+    }
+  ]
+}

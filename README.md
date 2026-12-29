@@ -1,0 +1,78 @@
+# Co-Agent
+
+Claude Code as the lead of a team. Claude splits your task, hands the parts to other coding agents you already have, reviews what they return, and does the hard parts itself.
+
+| Member | Role |
+|--------|------|
+| **Claude A** (your session) | PM and senior dev: plans, reviews, design and security code, talks to you |
+| **Claude B** (second account, optional) | Co-agent for long independent jobs |
+| **Codex**, **GitHub Copilot** | Junior devs: code from a spec, review each other's diffs |
+| **Antigravity** | Small code, tests and second opinions |
+| **CodeGPT** | Short questions |
+| **Local agent** (Ollama) | Runs given tests and builds, summarises files; free, and stays on your computer |
+
+Every worker is optional. The team uses whichever ones you have.
+
+## Install
+
+You need [Claude Code](https://claude.com/claude-code), Node.js 20 or newer, and at least one worker.
+
+```
+/plugin marketplace add Pharase/co-agent
+/plugin install co-agent@co-agent
+/co-agent:setup
+```
+
+`setup` checks which workers are installed and guides you through signing in to them.
+
+## Use
+
+Ask as usual: "build the export page with the team", "have codex and copilot review this diff". Or start it directly with `/co-agent:team <task>`.
+
+The plugin also starts a local MCP server, `workers`, with three tools: `local_agent`, `run_worker` and `worker_status`. Claude uses it for short jobs, and the command line for long or parallel ones.
+
+To use the team for every task, add this line to `~/.claude/CLAUDE.md`:
+
+```
+Before every task, use the co-agent:team skill.
+```
+
+## What workers may do
+
+By default, workers may edit files only in the project folder. Every brief also tells them not to push, commit, deploy or delete.
+
+| Worker | Default limits | Runs commands |
+|--------|----------------|---------------|
+| Codex | Its own sandbox: writes in the project and temp folders | Yes |
+| Copilot | File access limited to the project and temp folders; delete commands, `git push`, `git commit` and `gh` blocked | Yes, not sandboxed |
+| Claude B | File edits limited to the project; delete commands, `git push`, `git commit` and `gh` blocked | Yes, not sandboxed |
+| Antigravity | File edits limited to the project | No |
+| Local agent | Reads and writes only in the project, never in `.git` | Only the exact commands in Claude's brief, and none after it wrote a file; deletes, commits and pushes blocked |
+| CodeGPT | Asked to stay read-only; **nothing enforces it** | Possible |
+
+- Blocked commands prevent accidents. They are not a security boundary: a script can still delete a file. Work in a git repository and review the diff.
+- Codex may delete files inside the project. `/co-agent:setup` can install a rule that stops it.
+- `--full-access` removes these limits. Claude is told to use it only when you ask. With Antigravity, its block list is then unreliable.
+- **Your code goes to each worker's company** (OpenAI, GitHub, Google, CodeGPT, Anthropic) and uses your quota there. Only the local agent keeps it on your computer. Skip any worker that your employer or client does not allow.
+- Use only accounts you are entitled to, and check each provider's terms, including Anthropic's on using more than one account. Do not share logins.
+
+## Settings
+
+| Variable | Meaning |
+|----------|---------|
+| `CO_AGENT_CLAUDE_B_DIR` | Claude B's config folder (default `~/.claude-b`) |
+| `CO_AGENT_LOCAL_MODEL` | Ollama model for the local agent (default: the first installed one that can call tools) |
+| `OLLAMA_URL` | Ollama's address (default `http://127.0.0.1:11434`) |
+| `CO_AGENT_<WORKER>_BIN` | Full path to a CLI that is not found: `CODEX`, `COPILOT`, `ANTIGRAVITY`, `CODEGPT`, `CLAUDE_B` |
+
+## Development
+
+```
+claude --plugin-dir .
+node --test tests/*.test.mjs
+claude plugin validate . --strict
+```
+
+## License
+
+MIT

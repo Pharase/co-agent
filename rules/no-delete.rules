@@ -1,0 +1,7 @@
+# Codex refuses to delete and replies NEEDS_DELETE instead. Copy to ~/.codex/rules/.
+for cmd in ["rm", "rmdir", "del", "erase", "rd", "unlink", "shred", "Remove-Item", "ri", "dropdb"]:
+    prefix_rule(pattern = [cmd], decision = "forbidden", justification = "Deleting needs the user's OK: reply NEEDS_DELETE: <what and why>.")
+for sub in [["rm"], ["clean"], ["reset", "--hard"], ["branch", "-D"], ["push"]]:
+    prefix_rule(pattern = ["git"] + sub, decision = "forbidden", justification = "This needs the user's OK: reply NEEDS_DELETE or say what to push.")
+for sub in [["rm"], ["rmi"], ["volume", "rm"], ["system", "prune"]]:
+    prefix_rule(pattern = ["docker"] + sub, decision = "forbidden", justification = "Deleting needs the user's OK: reply NEEDS_DELETE.")
