@@ -43,21 +43,22 @@ test('a failed check says so', async ($, on) => {
 
 const answer = (found: unknown) => ({ value: { exitCode: 0, stdout: typeof found === 'string' ? found : JSON.stringify(found), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 
-test('Turn off and Turn on change the plugin setting', async ($, on) => {
-  const set: unknown[] = []
+test('Turn off, Turn on and Turn all off go to the script', async ($, on) => {
+  const ran: string[] = []
   const rows = [{ ...row, worker: 'claude-a' }, { ...row, worker: 'claude-b' }, { ...row, worker: 'codex', state: 'off' }]
   on('clock.now', () => ({ value: 0 }))
-  on('process.run', () => answer({ saving: false, rows }))
-  on('config.set', (_, e) => {
-    set.push([e.key, e.value])
-    return { value: e.value }
+  on('process.run', (_, e) => {
+    ran.push(e.argv.slice(2).join(' '))
+    return answer({ saving: false, rows })
   })
   const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
   await ui.press({ key: 'refresh' })
   expect(await ui.find({ key: 'use-claude-a' })).toBe(undefined)
-  await ui.press({ key: 'use-claude-b' })
-  await ui.press({ key: 'use-codex' })
-  expect(JSON.stringify(set)).toBe('[["co-agent.use_claude_b",false],["co-agent.use_codex",true]]')
+  for (const key of ['use-claude-b', 'use-codex', 'use-all']) {
+    await ui.press({ key })
+  }
+
+  expect(ran.filter(args => args.startsWith('config')).join()).toBe('config claude-b=off,config codex=on,config all=off')
   await ui.unmount()
 })
 

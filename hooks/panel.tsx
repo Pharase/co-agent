@@ -15,6 +15,7 @@ const NAMES: Record<string, string> = {
   codegpt: 'CodeGPT',
   local: 'Local agent',
 }
+const USAGE = 'Turn agents on or off, for example:\n/co-agent-limits --config all=off\n/co-agent-limits --config codex=on copilot=off'
 const COLORS = { ok: 'success', low: 'warning', out: 'error', unknown: 'inactive', missing: 'inactive', off: 'inactive' } as const
 
 const limits = atom({ plugin: 'co-agent', key: 'limits' } as const, null, { shape: 'limits-1' })
@@ -28,28 +29,34 @@ async function refresh($: EngineInterface) {
 
   await update($, isReading, () => true)
   try {
-    const ran = await $.process.run(['node', `${$.plugin.root}/scripts/co-agent.mjs`, 'limits', '--json'])
-    if (ran.exitCode !== 0) {
-      throw new Error(ran.stderr.trim().slice(0, 200) || 'the check failed')
-    }
-
-    const found: Omit<Limits, 'readAt'> = JSON.parse(ran.stdout)
+    const found: Omit<Limits, 'readAt'> = JSON.parse(await script($, ['limits', '--json']))
     const readAt = await $.clock.now()
     await update($, limits, () => ({ ...found, readAt }))
     await update($, problem, () => '')
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    await update($, problem, () => `Could not read the limits: ${message}`)
+    await update($, problem, () => `Could not read the limits: ${reason(error)}`)
   } finally {
     await update($, isReading, () => false)
   }
 }
 
-/** The same setting as the install screen and /config: the runner refuses a worker that is off. */
-async function setUse($: EngineInterface, worker: string, isOn: boolean) {
-  const done = await $.config.set({ key: `${$.plugin.name}.use_${worker.replace('-', '_')}`, value: isOn })
-  if (done.deny !== undefined) {
-    await update($, problem, () => `Could not change ${NAMES[worker] ?? worker}: ${done.deny}`)
+/** Runs the plugin's own script; its error text becomes the error here. */
+async function script($: EngineInterface, args: string[]) {
+  const ran = await $.process.run(['node', `${$.plugin.root}/scripts/co-agent.mjs`, ...args], { timeoutMs: 180_000 })
+  if (ran.exitCode !== 0) {
+    throw new Error(ran.stderr.trim().replace(/^co-agent: /, '').slice(0, 400) || 'the co-agent script failed')
+  }
+
+  return ran.stdout.trim()
+}
+
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+async function change($: EngineInterface, choice: string) {
+  try {
+    await script($, ['config', choice])
+  } catch (error) {
+    await update($, problem, () => `Could not change that: ${reason(error)}`)
     return
   }
 
@@ -64,9 +71,7 @@ async function uninstall($: EngineInterface) {
     return
   }
 
-  const ran = await $.process.run(['node', `${$.plugin.root}/scripts/co-agent.mjs`, 'uninstall', '--yes'], { timeoutMs: 180_000 })
-  const isDone = ran.exitCode === 0
-  const message = isDone ? ran.stdout.trim() : `Could not uninstall: ${ran.stderr.trim().slice(0, 300)}`
+  const message = await script($, ['uninstall', '--yes']).catch(error => `Could not uninstall: ${reason(error)}`)
   $.ui.log(message)
   await update($, problem, () => message)
 }
@@ -101,7 +106,7 @@ const plan = (row: LimitRow) => {
 
 export const panel: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: PANE, description: 'Show what each co-agent worker has left, and its subscription' })
+    await $.command.register({ name: PANE, description: 'Show what each co-agent worker has left, or switch agents on and off', argumentHint: '--config all=on|off' })
     // A reload or restart can end a check half way.
     await update($, isReading, () => false)
     // Changing a choice reloads this module, which can end the refresh that followed it.
@@ -112,7 +117,26 @@ export const panel: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: PANE }, async $ => {
+  on('command.run', { command: PANE }, async ($, e) => {
+    const [, isConfig, rest = ''] = /^\s*(--config)?\s*(.*?)\s*$/s.exec(e.args) ?? []
+    if (isConfig || rest) {
+      if (!isConfig) {
+        return { text: USAGE }
+      }
+
+      const choices = rest.split(/[\s,]+/).filter(Boolean)
+      try {
+        const list = await script($, ['config', ...choices])
+        if (choices.length > 0 && (await $.ui.panes()).some(pane => pane.id === PANE)) {
+          void refresh($)
+        }
+
+        return { text: choices.length === 0 ? `${list}\n\n${USAGE}` : list }
+      } catch (error) {
+        return { text: `${reason(error)}\n\n${USAGE}` }
+      }
+    }
+
     const { isPlaced } = await $.ui.open({ id: PANE, title: TITLE })
     void refresh($)
 
@@ -142,7 +166,7 @@ export const panel: Register = on => {
                 <Button
                   key={`use-${row.worker}`}
                   label={row.state === 'off' ? 'Turn on' : 'Turn off'}
-                  onPress={() => setUse($, row.worker, row.state === 'off')}
+                  onPress={() => change($, `${row.worker}=${row.state === 'off' ? 'on' : 'off'}`)}
                 />
               )}
             </Box>
@@ -165,6 +189,13 @@ export const panel: Register = on => {
             {row.worker === 'claude-b' && row.savedAt && <Text dimColor>as of {when(row.savedAt)}</Text>}
           </Box>
         ))}
+        {data && (
+          <Button
+            key="use-all"
+            label={data.rows.some(row => row.worker !== 'claude-a' && row.state !== 'off') ? 'Turn all off' : 'Turn all on'}
+            onPress={() => change($, `all=${data.rows.every(row => row.worker === 'claude-a' || row.state === 'off') ? 'on' : 'off'}`)}
+          />
+        )}
         <Button key="uninstall" label="Uninstall plugin" onPress={() => uninstall($)} />
       </Box>
     )

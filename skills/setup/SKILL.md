@@ -7,7 +7,7 @@ disable-model-invocation: true
 # Co-agent setup
 
 1. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/co-agent.mjs" doctor`. If `node` is missing, ask the user to install Node.js 20 or newer first.
-2. Show the result. A worker marked `off` was switched off by the user: leave it, and say it can be switched on in the `/co-agent-limits` panel or `/config`. No single worker is required; one is enough. Ask which of the missing ones the user wants.
+2. Show the result. A worker marked `off` was switched off by the user: leave it, and say it can be switched on in the `/co-agent-limits` panel, or with `/co-agent-limits --config <agent>=on` (`all=on` for every agent). Only the user does that. No single worker is required; one is enough. Ask which of the missing ones the user wants.
 3. For each one they want, give the steps below. Ask before installing anything. Sign-ins open a browser or prompt, so the **user** runs them in their own terminal. Never ask for passwords, tokens or codes.
 4. Tell the user that the next check sends one tiny question to every installed worker, then run `doctor --ping`. Every wanted worker should say `ready`.
 

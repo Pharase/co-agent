@@ -7,18 +7,22 @@ import { join } from "node:path"
 export const dataFolder = () => process.env.CO_AGENT_HOME || join(homedir(), ".co-agent")
 
 /** Runs a program without a shell; resolves to its output, rejects on failure. */
-export function output(cmd, args, env, timeout = 20_000) {
+export function output(cmd, args, env, timeout = 20_000, stdin = "") {
   return new Promise((done, fail) => {
-    const p = spawn(cmd, args, { env: { ...process.env, ...env }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout })
+    const p = spawn(cmd, args, { env: { ...process.env, ...env }, windowsHide: true, timeout })
     let out = "", err = ""
     p.stdout.setEncoding("utf8").on("data", (d) => (out += d))
     p.stderr.setEncoding("utf8").on("data", (d) => (err += d))
     p.on("error", fail)
+    p.stdin.on("error", () => {})
+    p.stdin.end(stdin)
     p.on("close", (code) => (code === 0 ? done(out) : fail(new Error((err || out).trim().slice(-300) || `exit ${code}`))))
   })
 }
 
-/** Workers the user switched off, at install, in /config or in the panel: Claude Code keeps all three in its user settings. */
+const AGENTS = ["codex", "copilot", "antigravity", "codegpt", "claude-b", "local"]
+
+/** Workers the user switched off, at install or in the panel: Claude Code keeps both in its user settings. */
 export function turnedOff() {
   const file = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "settings.json")
   if (!existsSync(file)) return new Set()
@@ -27,14 +31,45 @@ export function turnedOff() {
   try { configs = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")).pluginConfigs ?? {} } catch { throw new Error(`cannot read the worker choices in ${file}`) }
   const keys = Object.keys(configs).filter((k) => k === "co-agent" || k.startsWith("co-agent@"))
   const key = keys.find((k) => k.includes("@") && k !== "co-agent@inline") ?? keys[0] // the installed copy before a --plugin-dir one
-  return new Set(Object.entries(configs[key]?.options ?? {}).filter(([k, v]) => k.startsWith("use_") && v === false).map(([k]) => k.slice(4).replace("_", "-")))
+  const options = configs[key]?.options ?? {}
+  return new Set(AGENTS.filter((a) => options.use_all === false || options[`use_${a.replace("-", "_")}`] === false))
+}
+
+/** Reads `all=off codex=on` into the agents that end up on. Throws when any part is not understood. */
+export function applyChoices(parts, off) {
+  const on = new Set(AGENTS.filter((a) => !off.has(a)))
+  for (const part of parts) {
+    const [, word = "", value] = /^([a-z_-]+)=(on|off|true|false)$/i.exec(part) ?? [], name = word.toLowerCase().replace("_", "-")
+    if (name !== "all" && !AGENTS.includes(name)) throw new Error(`"${part}" is not understood. Use <agent>=on or <agent>=off, with one of: all, ${AGENTS.join(", ")}`)
+    for (const a of name === "all" ? AGENTS : [name]) /^(on|true)$/i.test(value) ? on.add(a) : on.delete(a)
+  }
+  return on
+}
+
+/** Saves the choices with Claude Code's own command, into the settings the install screen writes. */
+export async function choose(claude, parts) {
+  const on = applyChoices(parts, turnedOff())
+  if (parts.length) {
+    const plugin = (await installed(claude))[0]
+    // Everything off: only the main switch, so the single choices are kept in the settings.
+    const values = on.size ? Object.fromEntries([["use_all", "true"], ...AGENTS.map((a) => [`use_${a.replace("-", "_")}`, String(on.has(a))])]) : { use_all: "false" }
+    await output(claude.cmd, [...claude.pre, "plugin", "configure", plugin.id, "--values-stdin"], claude.env, 60_000, JSON.stringify(values))
+    const now = turnedOff() // read back, so a choice that was not saved is never reported as saved
+    if (AGENTS.some((a) => now.has(a) === on.has(a))) throw new Error("Claude Code did not save the choices. Try /plugin configure co-agent@co-agent")
+  }
+  return AGENTS.map((a) => `${on.has(a) ? "on " : "off"} ${a}`).join("\n")
+}
+
+async function installed(claude) {
+  const found = JSON.parse(await output(claude.cmd, [...claude.pre, "plugin", "list", "--json"], claude.env, 60_000)).filter((p) => p.id.startsWith("co-agent@") && p.id !== "co-agent@inline")
+  if (!found.length) throw new Error("co-agent is not installed here (a copy loaded with --plugin-dir cannot be changed or uninstalled)")
+  return found
 }
 
 /** Removes the plugin through Claude Code, then the saved limits. Worker CLIs, their logins and Claude B's folder stay. */
 export async function uninstall(claude) {
   const run = (...args) => output(claude.cmd, [...claude.pre, "plugin", ...args], claude.env, 60_000)
-  const found = JSON.parse(await run("list", "--json")).filter((p) => p.id.startsWith("co-agent@") && p.id !== "co-agent@inline")
-  if (!found.length) throw new Error("co-agent is not installed here (a copy loaded with --plugin-dir has nothing to uninstall)")
+  const found = await installed(claude)
   // A project install sits in the repository's shared settings: removing it would remove it for the whole team.
   const shared = found.filter((p) => !["user", "local"].includes(p.scope)), mine = found.filter((p) => !shared.includes(p))
   for (const p of mine) await run("uninstall", p.id, "--scope", p.scope)

@@ -23,7 +23,7 @@ You need [Claude Code](https://claude.com/claude-code), Node.js 20 or newer, and
 /co-agent:setup
 ```
 
-When you install it in a terminal, Claude Code shows an on/off choice for each agent. All start on. From a script: `claude plugin install co-agent@co-agent --config use_codex=false` (`use_copilot`, `use_antigravity`, `use_codegpt`, `use_claude_b`, `use_local`).
+When you install it in a terminal, Claude Code shows an on/off choice for each agent. All start on. From a script: `claude plugin install co-agent@co-agent --config use_codex=false` (`use_copilot`, `use_antigravity`, `use_codegpt`, `use_claude_b`, `use_local`, or `use_all` for every agent at once).
 
 `setup` checks which workers are installed and guides you through signing in to them.
 
@@ -62,7 +62,15 @@ Antigravity and CodeGPT do not report a subscription name. A number that cannot 
 
 ## Turn agents on or off
 
-Open `/co-agent-limits` and press **Turn off** or **Turn on** beside an agent, or use `/config`. The change counts at once. An agent that is off gets no jobs: the plugin refuses them, even if Claude tries.
+Open `/co-agent-limits` and press **Turn off** or **Turn on** beside an agent, or type:
+
+```
+/co-agent-limits --config all=off
+/co-agent-limits --config all=on
+/co-agent-limits --config codex=on copilot=off
+```
+
+`--config` alone lists who is on. `all` covers Claude B, Codex, Copilot, Antigravity, CodeGPT and the local agent; with all of them off, Claude works alone. The panel has a **Turn all off** button too. The change counts at once. An agent that is off gets no jobs: the plugin refuses them, even if Claude tries.
 
 ## Uninstall
 

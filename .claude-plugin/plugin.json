@@ -1,7 +1,7 @@
 {
   "name": "co-agent",
   "displayName": "Co-Agent",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Claude leads a team: it splits the task, hands parts to Codex, GitHub Copilot, Antigravity, CodeGPT, a second Claude account and a local Ollama model, then reviews everything they return.",
   "author": {
     "name": "Pharase"
@@ -12,6 +12,12 @@
   "license": "MIT",
   "keywords": ["agents", "delegation", "codex", "copilot", "antigravity", "codegpt", "ollama", "mcp", "team"],
   "userConfig": {
+    "use_all": {
+      "type": "boolean",
+      "title": "Use other agents",
+      "description": "The switch for all agents below. Off: Claude works alone, whatever the single choices say.",
+      "default": true
+    },
     "use_codex": {
       "type": "boolean",
       "title": "Use Codex",

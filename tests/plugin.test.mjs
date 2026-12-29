@@ -6,7 +6,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { limits, routes } from '../scripts/limits.mjs'
-import { turnedOff, uninstall } from '../scripts/plugin.mjs'
+import { applyChoices, turnedOff, uninstall } from '../scripts/plugin.mjs'
 
 const script = fileURLToPath(new URL('../scripts/co-agent.mjs', import.meta.url))
 function setup(t, pluginConfigs) {
@@ -24,6 +24,8 @@ test('reads the choices; no settings means everything is on; a broken file is an
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ pluginConfigs: {
     'other@x': { options: { use_copilot: false } }, 'co-agent@inline': { options: { use_local: false } }, 'co-agent@co-agent': { options: { use_codex: false, use_claude_b: false, use_copilot: true } } } }))
   assert.deepEqual([...turnedOff()].sort(), ['claude-b', 'codex'])
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ pluginConfigs: { 'co-agent@co-agent': { options: { use_all: false, use_codex: true } } } }))
+  assert.equal(turnedOff().size, 6)
   fs.writeFileSync(path.join(dir, 'settings.json'), '{')
   assert.throws(turnedOff, /cannot read the worker choices/)
 })
@@ -64,4 +66,12 @@ test('uninstall needs --yes, and an installed plugin', async (t) => {
   const dir = setup(t)
   assert.match(spawnSync(process.execPath, [script, 'uninstall'], { encoding: 'utf8' }).stderr, /--yes/)
   await assert.rejects(uninstall(fakeClaude(dir, []).bin), /not installed/)
+})
+
+test('choices apply left to right; anything unclear is refused', () => {
+  const none = new Set(), six = ['codex', 'copilot', 'antigravity', 'codegpt', 'claude-b', 'local']
+  assert.deepEqual([...applyChoices(['all=off', 'codex=on', 'claude_b=ON'], none)].sort(), ['claude-b', 'codex'])
+  assert.deepEqual([...applyChoices(['all=on'], new Set(six))].sort(), [...six].sort())
+  assert.equal(applyChoices(['local=off'], none).size, 5)
+  for (const wrong of ['codex', 'gemini=on', 'codex=maybe', 'claude-a=off', '=on']) assert.throws(() => applyChoices([wrong], none), /not understood/, wrong)
 })
