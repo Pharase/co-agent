@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises'
-import { writeFileSync, readFileSync } from 'node:fs'
+import { writeFileSync, readdirSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -90,7 +90,7 @@ async function fixture(t) {
   const run = (name, source, args = [], env = {}) => {
     writeFileSync(worker, source)
     writeFileSync(brief, env.brief ?? 'Do the task')
-    const childEnv = { ...process.env, ...config(name), ...env, brief: undefined }
+    const childEnv = { ...process.env, CO_AGENT_HOME: path.join(dir, 'home'), ...config(name), ...env, brief: undefined }
     delete childEnv.brief
     if (!Object.hasOwn(env, 'CO_AGENT_WORKER')) delete childEnv.CO_AGENT_WORKER
     const res = spawnSync(process.execPath, [script, 'run', name, '--cwd', dir, '--brief', brief, '--timeout', '1', ...args], { cwd: dir, env: childEnv, encoding: 'utf8', timeout: 7000 })
@@ -142,9 +142,11 @@ test('CLI rejects worker recursion and invalid invocation combinations', async (
 test('claude-b extracts JSON result/session and sets its separate config directory', async (t) => {
   const f = await fixture(t)
   const bdir = path.join(f.dir, 'claude-b'); await mkdir(bdir)
-  const res = f.run('claude-b', "console.log(JSON.stringify({result:'Claude reply '+process.env.CLAUDE_CONFIG_DIR,session_id:'sid-123'}))", [], { CO_AGENT_CLAUDE_B_DIR: bdir })
+  const res = f.run('claude-b', "console.log(JSON.stringify([{type:'system'},{type:'rate_limit_event',rate_limit_info:{unifiedWindows:{five_hour:{utilization:0.42,resetsAt:4e9}}}},{type:'result',result:'Claude reply '+process.env.CLAUDE_CONFIG_DIR,session_id:'sid-123'}]))", [], { CO_AGENT_CLAUDE_B_DIR: bdir })
   assert.equal(res.status, 0, res.stderr)
   assert.match(res.stdout, /Claude reply/); assert.match(res.stdout, /session sid-123/)
+  const home = path.join(f.dir, 'home')
+  assert.equal(JSON.parse(readFileSync(path.join(home, readdirSync(home)[0]), 'utf8')).windows[0].used, 42)
   assert.match(res.stdout, new RegExp(bdir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
 })
 

@@ -37,6 +37,25 @@ To use the team for every task, add this line to `~/.claude/CLAUDE.md`:
 Before every task, use the co-agent:team skill.
 ```
 
+## Limits
+
+Before it hands out work, Claude checks what every agent has left. The check uses no quota. You can run it too: ask "show the co-agent limits".
+
+- The agent with the most left gets the job. One that has used 75% or more goes last, and one that is used up is skipped.
+- When **your own Claude account** reaches 75% of its 5-hour or weekly limit, a small hook adds a note to your prompt that only Claude sees. Claude then hands out everything it can and keeps to planning, security decisions and review.
+
+| Agent | Where the number comes from |
+|-------|-----------------------------|
+| Claude A | Claude Code, after each reply |
+| Claude B | Its last reply to a co-agent job |
+| Codex | Its last session on this computer |
+| Copilot | GitHub, through the `gh` CLI. This is an internal GitHub address, so it may stop working |
+| Antigravity | `agy usage` |
+| CodeGPT | An estimate: jobs sent from here, against the free plan's 10 a day |
+| Local agent | No limit |
+
+A number that cannot be read shows as `unknown`. The last known numbers are kept in `~/.co-agent`, on your computer only.
+
 ## What workers may do
 
 By default, workers may edit files only in the project folder. Every brief also tells them not to push, commit, deploy or delete.
@@ -63,6 +82,8 @@ By default, workers may edit files only in the project folder. Every brief also 
 | `CO_AGENT_CLAUDE_B_DIR` | Claude B's config folder (default `~/.claude-b`) |
 | `CO_AGENT_LOCAL_MODEL` | Ollama model for the local agent (default: the first installed one that can call tools) |
 | `OLLAMA_URL` | Ollama's address (default `http://127.0.0.1:11434`) |
+| `CO_AGENT_CODEGPT_DAILY` | CodeGPT uses a day (default 10, 0 = no limit) |
+| `CO_AGENT_HOME` | Where the last known limits are kept (default `~/.co-agent`) |
 | `CO_AGENT_<WORKER>_BIN` | Full path to a CLI that is not found: `CODEX`, `COPILOT`, `ANTIGRAVITY`, `CODEGPT`, `CLAUDE_B` |
 
 ## Development
@@ -70,6 +91,7 @@ By default, workers may edit files only in the project folder. Every brief also 
 ```
 claude --plugin-dir .
 node --test tests/*.test.mjs
+claude plugin test .
 claude plugin validate . --strict
 ```
 

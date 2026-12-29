@@ -6,11 +6,13 @@ import { homedir } from "node:os"
 import { delimiter, dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
+import { countCodegpt, limits, report, saveClaudeLimits } from "./limits.mjs"
 import { localModel, runLocal } from "./local.mjs"
 
 const HELP = `co-agent: run one job on one worker.
 
   node co-agent.mjs doctor [--ping]        which workers are installed (--ping: ask each one for a reply, uses a little quota)
+  node co-agent.mjs limits                 what each worker has left and who should get which job (uses no quota)
   node co-agent.mjs run <worker> --cwd <dir> --brief <file> [options]
 
 workers: codex, copilot, antigravity, codegpt, claude-b, local (an Ollama model on this computer)
@@ -122,7 +124,7 @@ export function command(worker, { prompt, cwd, mode, model, resume, minutes }) {
         ? ["--permission-mode", "dontAsk", "--allowedTools", "Read", "Glob", "Grep", "--disallowedTools", "Write", "Edit", "NotebookEdit"]
         : ["--permission-mode", mode === "full" ? "bypassPermissions" : "acceptEdits", "--allowedTools", "Bash", "Read", "Glob", "Grep", "--disallowedTools"]
       const deny = DENY.map((c) => `Bash(${c}:*)`)
-      return { args: ["-p", "--output-format", "json", ...(resume ? ["--resume", resume] : []), ...m, ...access, ...deny], stdin: prompt }
+      return { args: ["-p", "--output-format", "json", "--verbose", ...(resume ? ["--resume", resume] : []), ...m, ...access, ...deny], stdin: prompt }
     }
   }
 }
@@ -213,7 +215,11 @@ async function runClaudeB(bin, opts) {
   for (let attempt = 1; ; attempt++) {
     const r = await exec(bin, command("claude-b", { ...opts, prompt, resume }), { ...opts, env })
     let reply = {}
-    try { reply = JSON.parse(r.out) } catch {}
+    try {
+      const messages = [].concat(JSON.parse(r.out)) // --verbose: every message, the account's limits among them
+      reply = messages.findLast((m) => m.type === "result") ?? messages.at(-1) ?? {}
+      saveClaudeLimits(env.CLAUDE_CONFIG_DIR, messages.findLast((m) => m.type === "rate_limit_event")?.rate_limit_info)
+    } catch {}
     const text = reply.result ?? r.out
     resume = reply.session_id ?? resume
     const at = limitReset(text.trim() || r.err.trim())
@@ -241,6 +247,7 @@ async function runWorker(worker, opts) {
   }
   let failed = false
   const r = await exec(bin, cmd, { ...opts, onLine: (l) => { const s = clean(l); failed ||= CODEGPT_ERROR.test(s); return failed || CODEGPT_END.test(s) } })
+  countCodegpt(r.out.split("⏺").length) // each tool step and the answer count as one use
   const out = clean(r.out).split("\n").filter((l) => !/^(codegpt-tui |\/help for commands|❯?\s*$)/.test(l)).join("\n")
   return { ...r, code: failed ? 1 : r.code, out }
 }
@@ -273,6 +280,8 @@ export async function job(worker, { brief, cwd: dir, access = "edit", model, tim
   return { code, text: [reply || "(no reply)", ...(code ? [clean(r.err).trim().slice(-1500)] : []), "", `[${worker}, exit ${code}, ${Math.round((Date.now() - started) / 1000)}s, ${label}${r.note ?? ""}]`].join("\n") }
 }
 
+export const limitsReport = async () => report(await limits({ find, claudeB: claudeBDir }))
+
 async function check(w, ping) {
   let where
   try {
@@ -301,6 +310,7 @@ async function main() {
     "read-only": { type: "boolean" }, "full-access": { type: "boolean" }, ping: { type: "boolean" }, help: { type: "boolean" } } })
   if (values.help || !cmd) { console.log(HELP); return 0 }
   if (cmd === "doctor") { console.log(await doctor(values.ping)); return 0 }
+  if (cmd === "limits") { console.log(await limitsReport()); return 0 }
   if (cmd === "run") {
     if (!values.cwd || !values.brief) throw new Error("--cwd and --brief are required")
     if (values["read-only"] && values["full-access"]) throw new Error("--read-only and --full-access cannot be combined")

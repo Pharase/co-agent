@@ -35,4 +35,6 @@ Then `/login` with the second account and `/exit`. For another folder, set `CO_A
 
 **Optional, always on:** Claude starts the team when a task fits. If the user wants it for every task, offer to add this line to `~/.claude/CLAUDE.md`: `Before every task, use the co-agent:team skill.`
 
+**Limits:** run `node "${CLAUDE_PLUGIN_ROOT}/scripts/co-agent.mjs" limits` to show what each worker has left. Copilot's number needs the GitHub CLI (`gh auth login`) on the same GitHub account. CodeGPT's is a count against the free plan's 10 a day; on another plan set `CO_AGENT_CODEGPT_DAILY` (0 = no limit).
+
 **Optional, Codex delete guard:** Codex may delete files inside the project. `${CLAUDE_PLUGIN_ROOT}/rules/no-delete.rules` makes it refuse. Offer to copy it to `~/.codex/rules/`, and say that it also affects the user's own Codex sessions.

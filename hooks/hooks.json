@@ -1,0 +1,4 @@
+{
+  "description": "Saves this Claude account's usage limits for the co-agent team, and asks Claude to delegate more when they run low",
+  "modules": ["./limits.ts"]
+}

@@ -23,7 +23,18 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/co-agent.mjs" run <worker> --cwd "<project>"
 - `--read-only` for reviews, questions and second opinions.
 - `--full-access` removes the worker's sandbox or path limits. Use it only when the user asked for it for this work.
 - `--resume <id>` (claude-b only) continues a session; the id is in the last output line.
-- `node "${CLAUDE_PLUGIN_ROOT}/scripts/co-agent.mjs" doctor` lists the installed workers. Run it once before the first job of a session. If none is ready, tell the user about `/co-agent:setup` and do the work yourself.
+
+## Check the limits first
+
+Before handing out work, call `worker_status` (or run `node "${CLAUDE_PLUGIN_ROOT}/scripts/co-agent.mjs" limits`). It uses no quota. Call it again after a big round of jobs, or when a worker reports a limit. It shows:
+
+- **What each worker has left.** `low` = 75% or more used, `out` = nothing left, `unknown` = could not be read, so it may still work. Do not give a big job to a `low` worker.
+- **Owner by job, best first.** Take the first one that fits. This order beats the table below, because it counts what is left.
+- **NORMAL or SAVING MODE** for your own account.
+
+**Saving mode** (your account is at 75% or more): hand out every part a worker can do, even small ones you would normally do yourself. Turn `high` parts into a precise spec and give them to `claude-b`, or the best worker left. Keep only planning, security decisions and review. Read diffs, not whole files, and keep replies short. Tell the user once that you are saving their limit.
+
+If every worker is missing, tell the user about `/co-agent:setup` and do the work yourself.
 
 ## Who does what
 
@@ -40,11 +51,11 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/co-agent.mjs" run <worker> --cwd "<project>"
 - `codegpt`: short read-only questions and second opinions. The free plan allows few uses a day, and VS Code must be open. Its read-only mode is only an instruction, so check `git status` afterwards.
 - `claude-b` is a co-agent at your level on its own account. It cannot see this conversation, so brief it fully.
 - A tag the user gives wins over yours. Skip a worker that is missing, signed out or out of quota: say so once and use the next.
-- Do a job yourself when that is quicker than writing the brief, or when it needs this conversation.
+- In normal mode, do a job yourself when that is quicker than writing the brief, or when it needs this conversation.
 
 ## Workflow
 
-1. **Plan.** Split the work, tag each part, give each part one owner. Keep design and security for yourself.
+1. **Plan.** Check the limits. Split the work, tag each part, give each part one owner. Keep design and security for yourself.
 2. **Brief.** Use the template below.
 3. **Build.** Start independent jobs in parallel. Never let two workers edit the same files at once; for overlapping work use separate git worktrees.
 4. **Review.** Read the diff yourself (`git diff`, plus untracked files) and run the tests yourself or through `local`. A worker's "tests pass" is a claim, not proof. For `local`, check the `Actions:` list it returns: a value from a step marked BLOCKED, ERROR or a non-zero exit code is invented.

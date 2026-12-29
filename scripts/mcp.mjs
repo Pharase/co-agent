@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // MCP stdio server around the worker runner. stdout belongs to the protocol: nothing else may print there.
 import { createInterface } from "node:readline"
-import { WORKERS, doctor, job, stopAll } from "./co-agent.mjs"
+import { WORKERS, job, limitsReport, stopAll } from "./co-agent.mjs"
 
 const text = (description) => ({ type: "string", description })
 const common = {
@@ -18,14 +18,14 @@ const TOOLS = [
   { name: "run_worker",
     description: "Give one job to a coding worker and wait for its reply: codex, copilot (code and reviews), antigravity (file edits, no commands), codegpt (short questions), claude-b (second Claude account, long jobs). The task and files it reads go to that company. For parallel or long jobs use the command line in the co-agent:team skill instead.",
     inputSchema: { type: "object", required: ["worker", "task", "cwd"], properties: { worker: { type: "string", enum: WORKERS.filter((w) => w !== "local") }, ...common, resume: text("claude-b only: session id to continue.") } } },
-  { name: "worker_status", description: "Which co-agent workers are installed.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
+  { name: "worker_status", description: "What each co-agent worker has left of its quota, which are missing, who should get which kind of job, and whether Claude itself should save its own limit. Call it before handing out work. Uses no quota.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
 ]
 
 const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n")
 const running = new Map()
 
 async function call(id, { name, arguments: a = {} } = {}) {
-  if (name === "worker_status") return { content: [{ type: "text", text: await doctor() }] }
+  if (name === "worker_status") return { content: [{ type: "text", text: await limitsReport() }] }
   if (!TOOLS.some((t) => t.name === name)) throw new Error(`unknown tool ${name}`)
   const abort = new AbortController()
   running.set(id, abort)
@@ -41,7 +41,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   const { id, method, params } = req
   if (method === "notifications/cancelled") return running.get(params?.requestId)?.abort()
   if (id === undefined) return
-  if (method === "initialize") return send({ id, result: { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "co-agent", version: "0.2.0" } } })
+  if (method === "initialize") return send({ id, result: { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "co-agent", version: "0.3.0" } } })
   if (method === "ping") return send({ id, result: {} })
   if (method === "tools/list") return send({ id, result: { tools: TOOLS } })
   if (method !== "tools/call") return send({ id, error: { code: -32601, message: `method not found: ${method}` } })
