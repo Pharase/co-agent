@@ -50,7 +50,7 @@ function request(path, body, { signal, timeout = 0 } = {}) { // 0 turns off the 
       })
     })
     req.on("timeout", () => req.destroy(new Error("Ollama did not answer in time")))
-    req.on("error", (e) => fail(e.code === "ECONNREFUSED" ? new Error("Ollama is not running. Start it, or install it from https://ollama.com") : e))
+    req.on("error", (e) => fail(e.code === "ECONNREFUSED" ? new Error("Ollama is not running. Ask the user to open it (or install it from https://ollama.com); never start it yourself") : e))
     req.end(body && JSON.stringify(body))
   })
 }

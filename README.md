@@ -33,6 +33,13 @@ Ask as usual: "build the export page with the team", "have codex and copilot rev
 
 The plugin also starts a local MCP server, `workers`, with three tools: `local_agent`, `run_worker` and `worker_status`. Claude uses it for short jobs, and the command line for long or parallel ones.
 
+Some prompts to try:
+
+- "Add CSV export to the report page with the team. Codex writes it, Copilot reviews it."
+- "Ask Codex and Copilot, read-only, to review my uncommitted changes, then tell me which findings are real."
+- "Use the local agent to run `npm test` and report only the failures."
+- "Show the co-agent limits. Who should get the next big job?"
+
 To use the team for every task, add this line to `~/.claude/CLAUDE.md`:
 
 ```
@@ -111,6 +118,22 @@ By default, workers may edit files only in the project folder. Every brief also 
 | `CO_AGENT_CODEGPT_DAILY` | CodeGPT uses a day (default 10, 0 = no limit) |
 | `CO_AGENT_HOME` | Where the last known limits are kept (default `~/.co-agent`) |
 | `CO_AGENT_<WORKER>_BIN` | Full path to a CLI that is not found: `CODEX`, `COPILOT`, `ANTIGRAVITY`, `CODEGPT`, `CLAUDE_B` |
+
+## Troubleshooting
+
+| Problem | Fix |
+|---------|-----|
+| A worker is `missing` or signed out | Run `/co-agent:setup` |
+| `Ollama is not running` | Open Ollama yourself. Co-Agent never opens it for you |
+| A worker is `off` | `/co-agent-limits --config <agent>=on` |
+| A limit shows `unknown` | The worker still works. Claude and Codex numbers appear after their next reply |
+| The panel does not open | Update Claude Code, or ask "show the co-agent limits" for text |
+
+## Privacy and support
+
+Co-Agent has no server, collects nothing and sends nothing to its author. What goes to each worker's company, and what stays on your computer, is in [PRIVACY.md](PRIVACY.md).
+
+Questions, bugs and security concerns: [open an issue](https://github.com/Pharase/co-agent/issues). Leave out private code and account details.
 
 ## Development
 

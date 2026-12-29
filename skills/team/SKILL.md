@@ -48,7 +48,7 @@ If every worker is missing, tell the user about `/co-agent:setup` and do the wor
 | `long` | A big independent job: multi-file fix, walkthrough, write-up, full review | `claude-b`, else a Claude subagent |
 | `high` | Design, architecture, security code, shared contracts, tricky bugs, anything escalated | You |
 
-- `local` is a small Ollama model: free, private and weak. Give it one or two concrete steps, never real code or judgement. It runs only commands that stand in the brief in `backticks` or on a `RUN:` line, so write them exactly, for this system's shell (PowerShell on Windows, sh elsewhere). After it writes a file it may run nothing more in that job. Give it one job at a time.
+- `local` is a small Ollama model: free, private and weak. Give it one or two concrete steps, never real code or judgement. It runs only commands that stand in the brief in `backticks` or on a `RUN:` line, so write them exactly, for this system's shell (PowerShell on Windows, sh elsewhere). After it writes a file it may run nothing more in that job. Give it one job at a time. If Ollama is not running, use the next owner and say so once: never start Ollama yourself.
 - `antigravity` edits files but cannot run commands (except with `--full-access`): run its tests yourself.
 - `codegpt`: short read-only questions and second opinions. The free plan allows few uses a day, and VS Code must be open. Its read-only mode is only an instruction, so check `git status` afterwards.
 - `claude-b` is a co-agent at your level on its own account. It cannot see this conversation, so brief it fully.

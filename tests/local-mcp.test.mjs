@@ -68,6 +68,7 @@ test('MCP: handshake, tool list, bad input', async (t) => {
   const { cwd } = folder(t), c = client(t)
   assert.equal((await c.ask('initialize', { protocolVersion: '2025-06-18' })).result.serverInfo.name, 'co-agent')
   assert.deepEqual((await c.ask('tools/list')).result.tools.map((x) => x.name), ['local_agent', 'run_worker', 'worker_status'])
+  for (const x of (await c.ask('tools/list')).result.tools) assert.ok(x.annotations.title && typeof x.annotations.readOnlyHint === 'boolean' && typeof x.annotations.destructiveHint === 'boolean', x.name)
   assert.equal((await c.ask('nope')).error.code, -32601)
   for (const args of [{ worker: 'x', task: 'a', cwd }, { worker: 'codex', task: '', cwd }, { worker: 'codex', task: 'a' }, { worker: 'codex', task: 'a', cwd, access: 'root' }]) assert.ok((await c.ask('tools/call', { name: 'run_worker', arguments: args })).result.isError)
 })
