@@ -38,14 +38,14 @@ Run `/reload-plugins` or start a new session to use a change. The settings are i
 
 ## What it runs and sends
 
-Pharase Crew is only written instructions for Claude. It has no scripts, hooks or servers of its own. When you use the team, Claude runs these programs, and Claude Code's normal permission rules apply to them:
+Pharase Crew is only written instructions for Claude. It has no scripts, hooks or servers of its own. When you use the team, Claude uses these programs, and Claude Code's normal permission rules apply to them:
 
 | Program | What happens | Limits Claude sets |
 |---------|--------------|--------------------|
 | `codex` | The brief and the files it reads go to OpenAI | Codex's sandbox: writes in the project and temporary folders, or read-only |
 | `copilot` | The brief and the files it reads go to GitHub | May edit files, may not run commands |
 | `agy` | The brief and the files it reads go to Google | May edit files, may not run commands |
-| `curl` | The text you give it goes to Ollama at `127.0.0.1`, on your computer | None needed: it only answers |
+| Ollama | A web request with the text you give it goes to `127.0.0.1`, which is your own computer | None needed: it only answers |
 
 Claude writes each brief to a temporary folder. The workers use your own accounts and quota. Use only workers that your employer or client allows, work in a git repository, and review the changes. See [PRIVACY.md](PRIVACY.md).
 

@@ -1,7 +1,7 @@
 {
   "name": "pharase-crew",
   "displayName": "Pharase Crew",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Claude leads a team: it splits a task, briefs the coding agents you already have (Codex, GitHub Copilot, Antigravity, a local Ollama model), then reviews everything they return.",
   "author": {
     "name": "Pharase"
