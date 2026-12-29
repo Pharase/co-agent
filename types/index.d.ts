@@ -1,7 +1,7 @@
 export type LimitWindow = { name: string; used: number; resets: string | null }
 export type LimitRow = {
   worker: string
-  state: 'ok' | 'low' | 'out' | 'unknown' | 'missing'
+  state: 'ok' | 'low' | 'out' | 'unknown' | 'missing' | 'off'
   plan: string | null
   account: string | null
   note: string | null

@@ -53,7 +53,7 @@ async function ollama(t, calls, delay = 0) {
 }
 
 function client(t, env = {}) {
-  const childEnv = { ...process.env, CO_AGENT_HOME: path.join(os.tmpdir(), 'co-agent-none'), ...env }
+  const childEnv = { ...process.env, CO_AGENT_HOME: path.join(os.tmpdir(), 'co-agent-none'), CLAUDE_CONFIG_DIR: path.join(os.tmpdir(), 'co-agent-none'), ...env }
   if (!env.CO_AGENT_WORKER) delete childEnv.CO_AGENT_WORKER
   delete childEnv.CO_AGENT_LOCAL_MODEL
   const p = spawn(process.execPath, [MCP], { env: childEnv, stdio: ['pipe', 'pipe', 'inherit'] })

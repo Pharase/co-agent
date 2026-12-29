@@ -90,7 +90,7 @@ async function fixture(t) {
   const run = (name, source, args = [], env = {}) => {
     writeFileSync(worker, source)
     writeFileSync(brief, env.brief ?? 'Do the task')
-    const childEnv = { ...process.env, CO_AGENT_HOME: path.join(dir, 'home'), ...config(name), ...env, brief: undefined }
+    const childEnv = { ...process.env, CO_AGENT_HOME: path.join(dir, 'home'), CLAUDE_CONFIG_DIR: path.join(dir, 'a'), ...config(name), ...env, brief: undefined }
     delete childEnv.brief
     if (!Object.hasOwn(env, 'CO_AGENT_WORKER')) delete childEnv.CO_AGENT_WORKER
     const res = spawnSync(process.execPath, [script, 'run', name, '--cwd', dir, '--brief', brief, '--timeout', '1', ...args], { cwd: dir, env: childEnv, encoding: 'utf8', timeout: 7000 })

@@ -15,7 +15,7 @@ const NAMES: Record<string, string> = {
   codegpt: 'CodeGPT',
   local: 'Local agent',
 }
-const COLORS = { ok: 'success', low: 'warning', out: 'error', unknown: 'inactive', missing: 'inactive' } as const
+const COLORS = { ok: 'success', low: 'warning', out: 'error', unknown: 'inactive', missing: 'inactive', off: 'inactive' } as const
 
 const limits = atom({ plugin: 'co-agent', key: 'limits' } as const, null, { shape: 'limits-1' })
 const isReading = atom({ plugin: 'co-agent', key: 'isReading' } as const, false)
@@ -45,6 +45,32 @@ async function refresh($: EngineInterface) {
   }
 }
 
+/** The same setting as the install screen and /config: the runner refuses a worker that is off. */
+async function setUse($: EngineInterface, worker: string, isOn: boolean) {
+  const done = await $.config.set({ key: `${$.plugin.name}.use_${worker.replace('-', '_')}`, value: isOn })
+  if (done.deny !== undefined) {
+    await update($, problem, () => `Could not change ${NAMES[worker] ?? worker}: ${done.deny}`)
+    return
+  }
+
+  await refresh($)
+}
+
+async function uninstall($: EngineInterface) {
+  const answer = await $.ui
+    .ask('Uninstall Co-Agent? This removes the plugin, its settings and the saved limits. Your agents, their logins and the Claude B folder stay.', ['Uninstall', 'Keep it'])
+    .catch(() => 'Keep it')
+  if (answer !== 'Uninstall') {
+    return
+  }
+
+  const ran = await $.process.run(['node', `${$.plugin.root}/scripts/co-agent.mjs`, 'uninstall', '--yes'], { timeoutMs: 180_000 })
+  const isDone = ran.exitCode === 0
+  const message = isDone ? ran.stdout.trim() : `Could not uninstall: ${ran.stderr.trim().slice(0, 300)}`
+  $.ui.log(message)
+  await update($, problem, () => message)
+}
+
 /** Called after a reply. No timer, so an idle session does nothing. */
 export async function refreshIfOpen($: EngineInterface) {
   const isOpen = (await $.ui.panes()).some(pane => pane.id === PANE)
@@ -58,6 +84,14 @@ const when = (at: string | number) =>
   new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 const plan = (row: LimitRow) => {
+  if (row.state === 'off') {
+    return 'switched off'
+  }
+
+  if (row.state === 'missing') {
+    return 'not available'
+  }
+
   if (row.worker === 'local') {
     return 'on this computer'
   }
@@ -70,6 +104,10 @@ export const panel: Register = on => {
     await $.command.register({ name: PANE, description: 'Show what each co-agent worker has left, and its subscription' })
     // A reload or restart can end a check half way.
     await update($, isReading, () => false)
+    // Changing a choice reloads this module, which can end the refresh that followed it.
+    if ((await $.ui.panes()).some(pane => pane.id === PANE)) {
+      void refresh($)
+    }
 
     return next(e)
   })
@@ -100,8 +138,15 @@ export const panel: Register = on => {
           <Box key={row.worker} flexDirection="column">
             <Box flexDirection="row" justifyContent="space-between" gap={1}>
               <Text bold>{NAMES[row.worker] ?? row.worker}</Text>
-              <Text dimColor>{row.state === 'missing' ? 'not available' : plan(row)}</Text>
+              {row.worker !== 'claude-a' && (
+                <Button
+                  key={`use-${row.worker}`}
+                  label={row.state === 'off' ? 'Turn on' : 'Turn off'}
+                  onPress={() => setUse($, row.worker, row.state === 'off')}
+                />
+              )}
             </Box>
+            <Text dimColor>{plan(row)}</Text>
             {row.account && <Text dimColor wrap="truncate-end">{row.account}</Text>}
             {row.worker !== 'local' &&
               row.windows.map(w => (
@@ -115,11 +160,12 @@ export const panel: Register = on => {
                 </Box>
               ))}
             {row.worker === 'local' && row.windows.map(w => <Text>{w.name}, no limit</Text>)}
-            {row.windows.length === 0 && row.state !== 'missing' && <Text>Limit unknown</Text>}
-            {row.note && row.worker !== 'local' && <Text dimColor>{row.note}</Text>}
+            {row.windows.length === 0 && row.state === 'unknown' && <Text>Limit unknown</Text>}
+            {row.note && row.state !== 'off' && (row.worker !== 'local' || row.state === 'missing') && <Text dimColor>{row.note}</Text>}
             {row.worker === 'claude-b' && row.savedAt && <Text dimColor>as of {when(row.savedAt)}</Text>}
           </Box>
         ))}
+        <Button key="uninstall" label="Uninstall plugin" onPress={() => uninstall($)} />
       </Box>
     )
   })

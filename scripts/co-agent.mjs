@@ -8,11 +8,13 @@ import { pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
 import { countCodegpt, limits, panelData, report, saveClaudeLimits } from "./limits.mjs"
 import { localModel, runLocal } from "./local.mjs"
+import { turnedOff, uninstall } from "./plugin.mjs"
 
 const HELP = `co-agent: run one job on one worker.
 
   node co-agent.mjs doctor [--ping]        which workers are installed (--ping: ask each one for a reply, uses a little quota)
   node co-agent.mjs limits                 what each worker has left and who should get which job (uses no quota)
+  node co-agent.mjs uninstall --yes        removes the plugin, its settings and the saved limits
   node co-agent.mjs run <worker> --cwd <dir> --brief <file> [options]
 
 workers: codex, copilot, antigravity, codegpt, claude-b, local (an Ollama model on this computer)
@@ -258,6 +260,7 @@ async function runWorker(worker, opts) {
 export async function job(worker, { brief, cwd: dir, access = "edit", model, timeout, resume, signal }) {
   if (process.env.CO_AGENT_WORKER) throw new Error("already inside a worker: workers do not start other workers. Do the job yourself or reply ESCALATE.")
   if (!WORKERS.includes(worker)) throw new Error(`unknown worker "${worker ?? ""}". Use one of: ${WORKERS.join(", ")}`)
+  if (turnedOff().has(worker)) throw new Error(`the user switched ${worker} off. Use another worker; only the user switches it back on, with /co-agent-limits or /config.`)
   if (!["read", "edit", "full"].includes(access)) throw new Error("access must be read, edit or full")
   if (resume && worker !== "claude-b") throw new Error("resume works with claude-b only")
   const minutes = Number(timeout ?? (worker === "claude-b" ? 240 : 30))
@@ -284,6 +287,7 @@ const readLimits = () => limits({ find, claudeB: claudeBDir })
 export const limitsReport = async () => report(await readLimits())
 
 async function check(w, ping) {
+  if (turnedOff().has(w)) return [w, "off", "switched off by the user"]
   let where
   try {
     if (w === "local") where = await localModel()
@@ -308,10 +312,17 @@ export async function doctor(ping) {
 async function main() {
   const { values, positionals: [cmd, worker] } = parseArgs({ allowPositionals: true, options: {
     cwd: { type: "string" }, brief: { type: "string" }, model: { type: "string" }, timeout: { type: "string" }, resume: { type: "string" },
-    "read-only": { type: "boolean" }, "full-access": { type: "boolean" }, ping: { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean" } } })
+    "read-only": { type: "boolean" }, "full-access": { type: "boolean" }, ping: { type: "boolean" }, json: { type: "boolean" }, yes: { type: "boolean" }, help: { type: "boolean" } } })
   if (values.help || !cmd) { console.log(HELP); return 0 }
   if (cmd === "doctor") { console.log(await doctor(values.ping)); return 0 }
   if (cmd === "limits") { console.log(values.json ? JSON.stringify(panelData(await readLimits())) : await limitsReport()); return 0 }
+  if (cmd === "uninstall") {
+    const claude = find("claude-b") // the Claude Code program itself
+    if (!values.yes) throw new Error("uninstall removes the plugin, its settings and the saved limits. Add --yes to do it.")
+    if (!claude) throw new Error("the claude command was not found. In Claude Code, use /plugin to uninstall.")
+    console.log(await uninstall(claude))
+    return 0
+  }
   if (cmd === "run") {
     if (!values.cwd || !values.brief) throw new Error("--cwd and --brief are required")
     if (values["read-only"] && values["full-access"]) throw new Error("--read-only and --full-access cannot be combined")

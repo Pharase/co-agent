@@ -1,12 +1,11 @@
 // What each worker has left, and who should get which kind of job. Nothing here spends quota.
-import { spawn } from "node:child_process"
 import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { localModel } from "./local.mjs"
+import { dataFolder, output, turnedOff } from "./plugin.mjs"
 import { LOW, limitsFile } from "./shared.mjs"
 
-const folder = () => process.env.CO_AGENT_HOME || join(homedir(), ".co-agent")
 const DAY = 86_400_000
 
 /** Turns quota windows { name, used 0-100, resets } into one verdict: the fullest window decides. A window past its reset is empty again. */
@@ -22,12 +21,12 @@ export function verdict(windows, now = Date.now()) {
 export function saveClaudeLimits(configDir, info) {
   const windows = Object.entries(info?.unifiedWindows ?? {}).map(([name, w]) => ({ name, used: Math.round(w.utilization * 1000) / 10, resets: new Date(w.resetsAt * 1000).toISOString() }))
   if (!windows.length) return
-  mkdirSync(folder(), { recursive: true })
-  writeFileSync(join(folder(), limitsFile(configDir)), JSON.stringify({ savedAt: Date.now(), windows }))
+  mkdirSync(dataFolder(), { recursive: true })
+  writeFileSync(join(dataFolder(), limitsFile(configDir)), JSON.stringify({ savedAt: Date.now(), windows }))
 }
 
 function claudeLimits(configDir) {
-  try { return JSON.parse(readFileSync(join(folder(), limitsFile(configDir)), "utf8")) }
+  try { return JSON.parse(readFileSync(join(dataFolder(), limitsFile(configDir)), "utf8")) }
   catch { return { windows: [], note: "not seen yet; known after its next reply" } }
 }
 
@@ -40,16 +39,6 @@ async function claudeAccount(bin, configDir) {
 }
 
 // ---------- other workers ----------
-
-function output(cmd, args, env) {
-  return new Promise((done, fail) => {
-    const p = spawn(cmd, args, { env: { ...process.env, ...env }, windowsHide: true, stdio: ["ignore", "pipe", "ignore"], timeout: 20_000 })
-    let out = ""
-    p.stdout.setEncoding("utf8").on("data", (d) => (out += d))
-    p.on("error", fail)
-    p.on("close", (code) => (code === 0 ? done(out) : fail(new Error(`exit ${code}`))))
-  })
-}
 
 function tail(file, bytes = 512 * 1024) {
   const fd = openSync(file, "r")
@@ -92,9 +81,9 @@ async function antigravityLimits(bin) {
     .map((b) => ({ name: b.window ?? b.name, used: Math.round((1 - b.remaining_fraction) * 1000) / 10, resets: b.reset_time ?? null })) }
 }
 
-const codegptLog = () => join(folder(), "codegpt-uses.txt")
+const codegptLog = () => join(dataFolder(), "codegpt-uses.txt")
 export function countCodegpt(steps) {
-  mkdirSync(folder(), { recursive: true })
+  mkdirSync(dataFolder(), { recursive: true })
   appendFileSync(codegptLog(), `${Date.now()} ${steps}\n`)
 }
 
@@ -120,10 +109,10 @@ const JOBS = {
 }
 const ELSE = { run: "you", low: "you", mid: "a Claude subagent, else you", long: "a Claude subagent", question: "you" }
 
-/** Owners per kind of job: running low goes last, then most quota left first; missing and used-up workers are left out. */
+/** Owners per kind of job: running low goes last, then most quota left first; missing, used-up and switched-off workers are left out. */
 export function routes(rows) {
   const by = Object.fromEntries(rows.map((r) => [r.worker, r]))
-  return Object.fromEntries(Object.entries(JOBS).map(([job, workers]) => [job, workers.map((w) => by[w]).filter((r) => r && !["out", "missing"].includes(r.state))
+  return Object.fromEntries(Object.entries(JOBS).map(([job, workers]) => [job, workers.map((w) => by[w]).filter((r) => r && !["out", "missing", "off"].includes(r.state))
     .sort((a, b) => (a.state === "low") - (b.state === "low") || (a.used ?? 50) - (b.used ?? 50)).map((r) => r.worker)]))
 }
 
@@ -153,8 +142,10 @@ export async function limits({ find, claudeB }) {
     codex: codexLimits, copilot: copilotLimits, antigravity: antigravityLimits, codegpt: codegptLimits,
     local: async () => ({ windows: [{ name: await localModel(), used: 0 }], note: "no limit" }),
   }
+  const off = turnedOff()
   return Promise.all(Object.entries(sources).map(async ([worker, read]) => {
     const missing = (note) => ({ worker, state: "missing", used: null, windows: [], note })
+    if (off.has(worker)) return { ...missing("switched off by the user"), state: "off" }
     let bin
     if (worker !== "claude-a" && worker !== "local" && !(bin = find(worker))) return missing("not installed")
     if (worker === "claude-b") try { claudeB() } catch (e) { return missing(e.message) }

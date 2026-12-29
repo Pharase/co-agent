@@ -40,3 +40,39 @@ test('a failed check says so', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /Could not read the limits: boom/ })) !== undefined).toBe(true)
   await ui.unmount()
 })
+
+const answer = (found: unknown) => ({ value: { exitCode: 0, stdout: typeof found === 'string' ? found : JSON.stringify(found), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+
+test('Turn off and Turn on change the plugin setting', async ($, on) => {
+  const set: unknown[] = []
+  const rows = [{ ...row, worker: 'claude-a' }, { ...row, worker: 'claude-b' }, { ...row, worker: 'codex', state: 'off' }]
+  on('clock.now', () => ({ value: 0 }))
+  on('process.run', () => answer({ saving: false, rows }))
+  on('config.set', (_, e) => {
+    set.push([e.key, e.value])
+    return { value: e.value }
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.press({ key: 'refresh' })
+  expect(await ui.find({ key: 'use-claude-a' })).toBe(undefined)
+  await ui.press({ key: 'use-claude-b' })
+  await ui.press({ key: 'use-codex' })
+  expect(JSON.stringify(set)).toBe('[["co-agent.use_claude_b",false],["co-agent.use_codex",true]]')
+  await ui.unmount()
+})
+
+for (const [choice, runs] of [['Keep it', 0], ['Uninstall', 1]] as const) {
+  test(`Uninstall plugin, answered "${choice}"`, async ($, on) => {
+    const ran: string[] = []
+    on('ui.log', () => ({ value: undefined }))
+    on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => ({ result: { questions: e.questions, answers: { [e.questions[0]!.question]: choice } } }))
+    on('process.run', (_, e) => {
+      ran.push(e.argv.slice(2).join(' '))
+      return answer('Co-Agent is uninstalled.')
+    })
+    const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+    await ui.press({ key: 'uninstall' })
+    expect(ran.join()).toBe(runs ? 'uninstall --yes' : '')
+    await ui.unmount()
+  })
+}

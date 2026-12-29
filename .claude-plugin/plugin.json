@@ -1,12 +1,52 @@
 {
   "name": "co-agent",
   "displayName": "Co-Agent",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Claude leads a team: it splits the task, hands parts to Codex, GitHub Copilot, Antigravity, CodeGPT, a second Claude account and a local Ollama model, then reviews everything they return.",
-  "author": { "name": "Pharase" },
+  "author": {
+    "name": "Pharase"
+  },
   "homepage": "https://github.com/Pharase/co-agent",
   "repository": "https://github.com/Pharase/co-agent",
   "types": "./types/index.d.ts",
   "license": "MIT",
-  "keywords": ["agents", "delegation", "codex", "copilot", "antigravity", "codegpt", "ollama", "mcp", "team"]
+  "keywords": ["agents", "delegation", "codex", "copilot", "antigravity", "codegpt", "ollama", "mcp", "team"],
+  "userConfig": {
+    "use_codex": {
+      "type": "boolean",
+      "title": "Use Codex",
+      "description": "OpenAI. Writes and reviews code.",
+      "default": true
+    },
+    "use_copilot": {
+      "type": "boolean",
+      "title": "Use GitHub Copilot",
+      "description": "GitHub. Writes and reviews code.",
+      "default": true
+    },
+    "use_antigravity": {
+      "type": "boolean",
+      "title": "Use Antigravity",
+      "description": "Google. Small code, tests and second opinions.",
+      "default": true
+    },
+    "use_codegpt": {
+      "type": "boolean",
+      "title": "Use CodeGPT",
+      "description": "Short questions. Needs VS Code open.",
+      "default": true
+    },
+    "use_claude_b": {
+      "type": "boolean",
+      "title": "Use Claude B",
+      "description": "A second Claude account, for long jobs.",
+      "default": true
+    },
+    "use_local": {
+      "type": "boolean",
+      "title": "Use Local agent (Ollama)",
+      "description": "Runs given tests and builds. Free, stays on this computer.",
+      "default": true
+    }
+  }
 }

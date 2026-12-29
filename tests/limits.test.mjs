@@ -35,9 +35,9 @@ test('saving mode only when Claude A is low or out', () => {
 
 test('reads saved Claude limits, Codex sessions and counted CodeGPT uses; Claude A and B stay apart', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'co-agent-limits-')), old = { ...process.env }
-  t.after(() => { process.env = old; fs.rmSync(dir, { recursive: true, force: true }) })
+  t.after(() => { for (const k of Object.keys(process.env)) if (!(k in old)) delete process.env[k]; Object.assign(process.env, old); fs.rmSync(dir, { recursive: true, force: true }) })
   const a = path.join(dir, 'a'), b = path.join(dir, 'b'), day = path.join(dir, 'codex', 'sessions', '2026', '12', '29')
-  Object.assign(process.env, { CO_AGENT_HOME: path.join(dir, 'home'), CLAUDE_CONFIG_DIR: a, CODEX_HOME: path.join(dir, 'codex') })
+  Object.assign(process.env, { CO_AGENT_HOME: path.join(dir, 'home'), CLAUDE_CONFIG_DIR: a, CODEX_HOME: path.join(dir, 'codex'), OLLAMA_URL: 'http://127.0.0.1:1' })
   delete process.env.CO_AGENT_CODEGPT_DAILY
   const resetsAt = Date.now() / 1000 + 3600
   saveClaudeLimits(a, { unifiedWindows: { five_hour: { utilization: 0.8, resetsAt }, seven_day: { utilization: 0.1, resetsAt } } })

@@ -28,7 +28,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/co-agent.mjs" run <worker> --cwd "<project>"
 
 Before handing out work, call `worker_status` (or run `node "${CLAUDE_PLUGIN_ROOT}/scripts/co-agent.mjs" limits`). It uses no quota. Call it again after a big round of jobs, or when a worker reports a limit. It shows:
 
-- **What each worker has left.** `low` = 75% or more used, `out` = nothing left, `unknown` = could not be read, so it may still work. Do not give a big job to a `low` worker.
+- **What each worker has left.** `low` = 75% or more used, `out` = nothing left, `unknown` = could not be read, so it may still work, `off` = the user switched it off: never use it, not even by calling its CLI yourself, and do not switch it back on. Do not give a big job to a `low` worker.
 - **Owner by job, best first.** Take the first one that fits. This order beats the table below, because it counts what is left.
 - **NORMAL or SAVING MODE** for your own account.
 

@@ -23,6 +23,8 @@ You need [Claude Code](https://claude.com/claude-code), Node.js 20 or newer, and
 /co-agent:setup
 ```
 
+When you install it in a terminal, Claude Code shows an on/off choice for each agent. All start on. From a script: `claude plugin install co-agent@co-agent --config use_codex=false` (`use_copilot`, `use_antigravity`, `use_codegpt`, `use_claude_b`, `use_local`).
+
 `setup` checks which workers are installed and guides you through signing in to them.
 
 ## Use
@@ -57,6 +59,20 @@ The panel shows, for each agent, the subscription, how much is used, and when it
 | Local agent | No limit |
 
 Antigravity and CodeGPT do not report a subscription name. A number that cannot be read shows as `unknown`. If you sign a Claude folder in to another account, its old number stays until the next reply. The account emails appear only in the panel, not in the text Claude reads. The last known numbers are kept in `~/.co-agent`, on your computer only.
+
+## Turn agents on or off
+
+Open `/co-agent-limits` and press **Turn off** or **Turn on** beside an agent, or use `/config`. The change counts at once. An agent that is off gets no jobs: the plugin refuses them, even if Claude tries.
+
+## Uninstall
+
+Press **Uninstall plugin** at the bottom of the `/co-agent-limits` panel, or run:
+
+```
+claude plugin uninstall co-agent@co-agent
+```
+
+The button also deletes the saved limits in `~/.co-agent`; with the command, delete that folder yourself. Your agents, their logins and the Claude B folder stay. If you added the co-agent line to `~/.claude/CLAUDE.md` or copied `no-delete.rules` to `~/.codex/rules`, remove those by hand.
 
 ## What workers may do
 
