@@ -34,6 +34,8 @@ Before handing out work, call `worker_status` (or run `node "${CLAUDE_PLUGIN_ROO
 
 **Saving mode** (your account is at 75% or more): hand out every part a worker can do, even small ones you would normally do yourself. Turn `high` parts into a precise spec and give them to `claude-b`, or the best worker left. Keep only planning, security decisions and review. Read diffs, not whole files, and keep replies short. Tell the user once that you are saving their limit.
 
+The user can open the same numbers as a panel with `/co-agent-limits`. It also shows the signed-in Claude accounts; never put those in a brief.
+
 If every worker is missing, tell the user about `/co-agent:setup` and do the work yourself.
 
 ## Who does what

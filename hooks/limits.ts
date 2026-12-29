@@ -1,8 +1,9 @@
 import type { Register } from 'claude-code'
 
+import { refreshIfOpen } from './panel'
 import { LOW, limitsFile } from '../scripts/shared.mjs'
 
-export const register: Register = on => {
+export const saveAndNudge: Register = on => {
   // The runner is a separate process and cannot ask Claude Code for the limits, so they go to a file.
   on('session.measure', async ($, e, next) => {
     if (e.rateLimits.length > 0) {
@@ -12,6 +13,8 @@ export const register: Register = on => {
       const windows = e.rateLimits.map(w => ({ name: w.kind, used: w.percentUsed, resets: w.resetsAt }))
       await $.fs.write(`${folder}/${limitsFile(config)}`, JSON.stringify({ savedAt: await $.clock.now(), windows }))
     }
+
+    await refreshIfOpen($)
 
     return next(e)
   })

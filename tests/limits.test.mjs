@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { countCodegpt, limits, report, routes, saveClaudeLimits, verdict } from '../scripts/limits.mjs'
+import { countCodegpt, limits, panelData, report, routes, saveClaudeLimits, verdict } from '../scripts/limits.mjs'
 
 const row = (worker, state, used) => ({ worker, state, used, windows: [] })
 const TEAM = [row('claude-a', 'ok', 10), row('claude-b', 'ok', 5), row('codex', 'ok', 60), row('copilot', 'ok', 20), row('antigravity', 'ok', 30), row('codegpt', 'ok', 0), row('local', 'ok', 0)]
@@ -48,10 +48,15 @@ test('reads saved Claude limits, Codex sessions and counted CodeGPT uses; Claude
   fs.writeFileSync(path.join(day, 'rollout-1.jsonl'), `${line('2026-12-29T02:00:00Z', 55)}\n`)
   fs.writeFileSync(path.join(day, 'rollout-2.jsonl'), `cut off "rate_limits"\n${line('2026-12-29T01:00:00Z', 11)}\n`)
   countCodegpt(3); countCodegpt(1)
-  const rows = await limits({ find: (w) => (['copilot', 'antigravity'].includes(w) ? null : {}), claudeB: () => b })
+  const fake = path.join(dir, 'claude.mjs')
+  fs.writeFileSync(fake, "const b = process.env.CLAUDE_CONFIG_DIR.endsWith('b'); console.log(JSON.stringify({ subscriptionType: b ? 'pro' : 'max', email: b ? 'b@example.com' : 'a@example.com' }))")
+  const rows = await limits({ find: (w) => (['copilot', 'antigravity'].includes(w) ? null : { cmd: process.execPath, pre: [fake], env: {} }), claudeB: () => b })
   const by = Object.fromEntries(rows.map((r) => [r.worker, r]))
   assert.equal(by['claude-a'].used, 80); assert.equal(by['claude-a'].state, 'low')
   assert.equal(by['claude-b'].used, 3)
+  assert.deepEqual([by['claude-a'].plan, by['claude-a'].account, by['claude-b'].plan, by['claude-b'].account], ['max', 'a@example.com', 'pro', 'b@example.com'])
+  assert.equal(panelData(rows).rows[1].account, 'b@example.com')
+  assert.match(report(rows), /pro plan/); assert.doesNotMatch(report(rows), /@example\.com/) // Claude reads this text
   assert.equal(by.codex.used, 55); assert.equal(by.codex.windows[0].name, '5-hour')
   assert.equal(by.codegpt.used, 40); assert.equal(by.copilot.state, 'missing')
 })

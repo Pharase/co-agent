@@ -6,7 +6,7 @@ import { homedir } from "node:os"
 import { delimiter, dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
-import { countCodegpt, limits, report, saveClaudeLimits } from "./limits.mjs"
+import { countCodegpt, limits, panelData, report, saveClaudeLimits } from "./limits.mjs"
 import { localModel, runLocal } from "./local.mjs"
 
 const HELP = `co-agent: run one job on one worker.
@@ -280,7 +280,8 @@ export async function job(worker, { brief, cwd: dir, access = "edit", model, tim
   return { code, text: [reply || "(no reply)", ...(code ? [clean(r.err).trim().slice(-1500)] : []), "", `[${worker}, exit ${code}, ${Math.round((Date.now() - started) / 1000)}s, ${label}${r.note ?? ""}]`].join("\n") }
 }
 
-export const limitsReport = async () => report(await limits({ find, claudeB: claudeBDir }))
+const readLimits = () => limits({ find, claudeB: claudeBDir })
+export const limitsReport = async () => report(await readLimits())
 
 async function check(w, ping) {
   let where
@@ -307,10 +308,10 @@ export async function doctor(ping) {
 async function main() {
   const { values, positionals: [cmd, worker] } = parseArgs({ allowPositionals: true, options: {
     cwd: { type: "string" }, brief: { type: "string" }, model: { type: "string" }, timeout: { type: "string" }, resume: { type: "string" },
-    "read-only": { type: "boolean" }, "full-access": { type: "boolean" }, ping: { type: "boolean" }, help: { type: "boolean" } } })
+    "read-only": { type: "boolean" }, "full-access": { type: "boolean" }, ping: { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean" } } })
   if (values.help || !cmd) { console.log(HELP); return 0 }
   if (cmd === "doctor") { console.log(await doctor(values.ping)); return 0 }
-  if (cmd === "limits") { console.log(await limitsReport()); return 0 }
+  if (cmd === "limits") { console.log(values.json ? JSON.stringify(panelData(await readLimits())) : await limitsReport()); return 0 }
   if (cmd === "run") {
     if (!values.cwd || !values.brief) throw new Error("--cwd and --brief are required")
     if (values["read-only"] && values["full-access"]) throw new Error("--read-only and --full-access cannot be combined")

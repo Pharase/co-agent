@@ -1,11 +1,12 @@
 {
   "name": "co-agent",
   "displayName": "Co-Agent",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Claude leads a team: it splits the task, hands parts to Codex, GitHub Copilot, Antigravity, CodeGPT, a second Claude account and a local Ollama model, then reviews everything they return.",
   "author": { "name": "Pharase" },
   "homepage": "https://github.com/Pharase/co-agent",
   "repository": "https://github.com/Pharase/co-agent",
+  "types": "./types/index.d.ts",
   "license": "MIT",
   "keywords": ["agents", "delegation", "codex", "copilot", "antigravity", "codegpt", "ollama", "mcp", "team"]
 }

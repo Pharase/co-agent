@@ -39,7 +39,9 @@ Before every task, use the co-agent:team skill.
 
 ## Limits
 
-Before it hands out work, Claude checks what every agent has left. The check uses no quota. You can run it too: ask "show the co-agent limits".
+Before it hands out work, Claude checks what every agent has left. The check uses no quota. To see it yourself, open the panel with `/co-agent-limits`, or ask "show the co-agent limits" for the same numbers as text.
+
+The panel shows, for each agent, the subscription, how much is used, and when it resets. For Claude A and Claude B it also shows the signed-in account. It refreshes after a reply when its numbers are more than 5 minutes old, or with **Refresh**. It needs a Claude Code version and window that support plugin panels.
 
 - The agent with the most left gets the job. One that has used 75% or more goes last, and one that is used up is skipped.
 - When **your own Claude account** reaches 75% of its 5-hour or weekly limit, a small hook adds a note to your prompt that only Claude sees. Claude then hands out everything it can and keeps to planning, security decisions and review.
@@ -54,7 +56,7 @@ Before it hands out work, Claude checks what every agent has left. The check use
 | CodeGPT | An estimate: jobs sent from here, against the free plan's 10 a day |
 | Local agent | No limit |
 
-A number that cannot be read shows as `unknown`. The last known numbers are kept in `~/.co-agent`, on your computer only.
+Antigravity and CodeGPT do not report a subscription name. A number that cannot be read shows as `unknown`. If you sign a Claude folder in to another account, its old number stays until the next reply. The account emails appear only in the panel, not in the text Claude reads. The last known numbers are kept in `~/.co-agent`, on your computer only.
 
 ## What workers may do
 
