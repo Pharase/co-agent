@@ -16,6 +16,7 @@ declare module 'claude-code' {
       limits: Shaped<Limits | null>
       isReading: boolean
       problem: string
+      isBandHidden: boolean
     }
   }
 }

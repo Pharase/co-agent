@@ -15,19 +15,39 @@ const NAMES: Record<string, string> = {
   codegpt: 'CodeGPT',
   local: 'Local agent',
 }
-const USAGE = 'Turn agents on or off, for example:\n/co-agent-limits --config all=off\n/co-agent-limits --config codex=on copilot=off'
+const USAGE = 'Turn agents on or off, for example:\n/co-agent-limits --config all=off\n/co-agent-limits --config codex=on copilot=off\nHide or show the band above the prompt:\n/co-agent-limits --band off'
 const COLORS = { ok: 'success', low: 'warning', out: 'error', unknown: 'inactive', missing: 'inactive', off: 'inactive' } as const
 
 const limits = atom({ plugin: 'co-agent', key: 'limits' } as const, null, { shape: 'limits-1' })
 const isReading = atom({ plugin: 'co-agent', key: 'isReading' } as const, false)
 const problem = atom({ plugin: 'co-agent', key: 'problem' } as const, '')
+const isBandHidden = atom({ plugin: 'co-agent', key: 'isBandHidden' } as const, false)
 
-async function refresh($: EngineInterface) {
-  if (await read($, isReading)) {
+// Set without a wait in between, so two checks never run at once.
+let isRunning = false
+let isAskedAgain = false
+
+/** `isChanged`: a check that is already running began before the change, so another follows it. */
+async function refresh($: EngineInterface, isChanged = false) {
+  if (isRunning) {
+    isAskedAgain ||= isChanged
     return
   }
 
-  await update($, isReading, () => true)
+  isRunning = true
+  try {
+    await update($, isReading, () => true)
+    do {
+      isAskedAgain = false
+      await check($)
+    } while (isAskedAgain)
+  } finally {
+    isRunning = false
+    await update($, isReading, () => false)
+  }
+}
+
+async function check($: EngineInterface) {
   try {
     const found: Omit<Limits, 'readAt'> = JSON.parse(await script($, ['limits', '--json']))
     const readAt = await $.clock.now()
@@ -35,8 +55,6 @@ async function refresh($: EngineInterface) {
     await update($, problem, () => '')
   } catch (error) {
     await update($, problem, () => `Could not read the limits: ${reason(error)}`)
-  } finally {
-    await update($, isReading, () => false)
   }
 }
 
@@ -60,7 +78,7 @@ async function change($: EngineInterface, choice: string) {
     return
   }
 
-  await refresh($)
+  await refresh($, true)
 }
 
 async function uninstall($: EngineInterface) {
@@ -76,12 +94,24 @@ async function uninstall($: EngineInterface) {
   await update($, problem, () => message)
 }
 
-/** Called after a reply. No timer, so an idle session does nothing. */
-export async function refreshIfOpen($: EngineInterface) {
-  const isOpen = (await $.ui.panes()).some(pane => pane.id === PANE)
+async function open($: EngineInterface) {
+  const { isPlaced } = await $.ui.open({ id: PANE, title: TITLE })
+  void refresh($)
+
+  return isPlaced
+}
+
+/** Called at the start, after a reply and after a change. No timer, so an idle session does nothing. */
+export async function refreshIfShown($: EngineInterface, isChanged = false) {
+  // A worker or a `claude -p` run draws nowhere, so it never pays for a check.
+  if ((await $.session.surfaces()).length === 0) {
+    return
+  }
+
+  const isOpen = !(await read($, isBandHidden)) || (await $.ui.panes()).some(pane => pane.id === PANE)
   const last = await read($, limits)
-  if (isOpen && (!last || (await $.clock.now()) - last.readAt > STALE)) {
-    void refresh($)
+  if (isOpen && (isChanged || !last || (await $.clock.now()) - last.readAt > STALE)) {
+    void refresh($, isChanged)
   }
 }
 
@@ -106,18 +136,27 @@ const plan = (row: LimitRow) => {
 
 export const panel: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: PANE, description: 'Show what each co-agent worker has left, or switch agents on and off', argumentHint: '--config all=on|off' })
+    await $.command.register({ name: PANE, description: 'Show what each co-agent worker has left, or switch agents on and off', argumentHint: '--config all=on|off | --band on|off' })
     // A reload or restart can end a check half way.
     await update($, isReading, () => false)
+    const isHidden = (await $.store.get('isBandHidden')) === true
+    await update($, isBandHidden, () => isHidden)
     // Changing a choice reloads this module, which can end the refresh that followed it.
-    if ((await $.ui.panes()).some(pane => pane.id === PANE)) {
-      void refresh($)
-    }
+    await refreshIfShown($, true)
 
     return next(e)
   })
 
   on('command.run', { command: PANE }, async ($, e) => {
+    const [, band] = /^\s*--band\s+(on|off)\s*$/.exec(e.args) ?? []
+    if (band) {
+      await $.store.set('isBandHidden', band === 'off')
+      await update($, isBandHidden, () => band === 'off')
+      await refreshIfShown($, band === 'on')
+
+      return { text: band === 'off' ? 'The band is hidden. /co-agent-limits --band on brings it back.' : 'The band is on. It appears above the prompt once the limits are read.' }
+    }
+
     const [, isConfig, rest = ''] = /^\s*(--config)?\s*(.*?)\s*$/s.exec(e.args) ?? []
     if (isConfig || rest) {
       if (!isConfig) {
@@ -127,8 +166,8 @@ export const panel: Register = on => {
       const choices = rest.split(/[\s,]+/).filter(Boolean)
       try {
         const list = await script($, ['config', ...choices])
-        if (choices.length > 0 && (await $.ui.panes()).some(pane => pane.id === PANE)) {
-          void refresh($)
+        if (choices.length > 0) {
+          await refreshIfShown($, true)
         }
 
         return { text: choices.length === 0 ? `${list}\n\n${USAGE}` : list }
@@ -137,11 +176,34 @@ export const panel: Register = on => {
       }
     }
 
-    const { isPlaced } = await $.ui.open({ id: PANE, title: TITLE })
-    void refresh($)
-
-    return { text: isPlaced ? 'Limits panel opened.' : 'This window cannot show panels. Ask Claude to "show the co-agent limits" instead.' }
+    return { text: (await open($)) ? 'Limits panel opened.' : 'This window cannot show panels. Ask Claude to "show the co-agent limits" instead.' }
   })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const data = await read($, limits)
+    if (e.props.hasSurvey || data === null || (await read($, isBandHidden))) {
+      return next(e)
+    }
+
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const isBusy = await read($, isReading)
+    const error = await read($, problem)
+    const shown = data.rows.filter(row => row.worker !== 'local' && row.state !== 'off' && row.state !== 'missing')
+
+    return (
+      <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={2}>
+        <Text color={data.saving ? 'warning' : 'success'}>● {data.saving ? 'Saving' : 'Normal'}</Text>
+        {shown.map(row => (
+          <Text key={row.worker} color={row.state === 'ok' ? undefined : COLORS[row.state]}>
+            {NAMES[row.worker] ?? row.worker} {row.windows.length > 0 ? `${Math.floor(Math.max(...row.windows.map(w => w.used)))}%` : '?'}{row.state === 'low' || row.state === 'out' ? ' ⚠' : ''}
+          </Text>
+        ))}
+        {error !== '' && <Text color="error">Check failed, see Details</Text>}
+        <Button key="band-refresh" plain label={isBusy ? 'Checking...' : 'Refresh'} onPress={() => refresh($)} />
+        <Button key="band-details" plain label="Details" onPress={async () => void (await open($))} />
+      </Box>
+    )
+  }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Button, Text } = $.ui.resolve(e)

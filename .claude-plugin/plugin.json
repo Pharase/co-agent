@@ -1,7 +1,7 @@
 {
   "name": "co-agent",
   "displayName": "Co-Agent",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Claude leads a team: it splits the task, hands parts to Codex, GitHub Copilot, Antigravity, CodeGPT, a second Claude account and a local Ollama model, then reviews everything they return.",
   "author": {
     "name": "Pharase"
