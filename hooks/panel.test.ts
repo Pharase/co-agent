@@ -2,6 +2,13 @@ import { expect, test } from 'claude-code/testing'
 
 declare const setTimeout: (run: () => void, ms: number) => void
 
+/** Waits for work that runs beside the call, up to 3 seconds. */
+async function until(isDone: () => boolean | Promise<boolean>) {
+  for (let i = 0; i < 150 && !(await isDone()); i += 1) {
+    await new Promise<void>(done => setTimeout(done, 20))
+  }
+}
+
 const PANE = {
   plugin: 'co-agent',
   component: 'Pane',
@@ -99,11 +106,11 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     await pane.press({ key: 'refresh' })
     await pane.unmount()
     const band = await $.ui.mount({ ...BAND, surface })
-    for (const text of [/Saving/, /Claude A 82% ⚠/, /Antigravity 13%$/]) {
+    for (const text of [/Saving/, /Claude A 81% ⚠/, /Claude B \?/, /Antigravity 13%$/]) {
       expect(`${text} ${(await band.find({ type: 'Text', text })) !== undefined}`).toBe(`${text} true`)
     }
 
-    for (const text of [/Codex/, /Copilot/, /Local/, /Claude B/, /@example/]) {
+    for (const text of [/Codex/, /Copilot/, /Local/, /@example/]) {
       expect(`${text} ${(await band.find({ type: 'Text', text })) !== undefined}`).toBe(`${text} false`)
     }
 
@@ -153,7 +160,91 @@ test('--config updates the band at once', async ($, on) => {
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await band.find({ type: 'Text', text: /Codex 64%/ })) !== undefined).toBe(true)
   await $.command.run({ command: 'co-agent-limits', args: '--config codex=off', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 100 } })
-  await new Promise<void>(done => setTimeout(done, 50))
+  await until(async () => (await band.find({ type: 'Text', text: /Codex/ })) === undefined)
   expect(await band.find({ type: 'Text', text: /Codex/ })).toBe(undefined)
   await band.unmount()
 })
+
+test('a change during a check is read again after it, never at the same time', async ($, on) => {
+  let release = () => {}
+  const held = new Promise<void>(done => {
+    release = done
+  })
+  let checks = 0
+  let running = 0
+  let most = 0
+  on('clock.now', () => ({ value: 0 }))
+  on('session.surfaces', () => ({ value: ['terminal'] }))
+  on('ui.panes', () => ({ value: [] }))
+  on('process.run', async (_, e) => {
+    if (e.argv.includes('config')) {
+      return answer('codex off')
+    }
+
+    checks += 1
+    running += 1
+    most = Math.max(most, running)
+    const state = checks === 1 ? 'ok' : 'off'
+    if (checks === 1) {
+      await held
+    }
+
+    running -= 1
+    return answer({ saving: false, rows: [{ ...row, worker: 'codex', state, windows: [{ name: '30-day', used: 64, resets: null }] }] })
+  })
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const first = pane.press({ key: 'refresh' })
+  await until(() => checks === 1)
+  await $.command.run({ command: 'co-agent-limits', args: '--config codex=off', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 100 } })
+  // Time for a second check to start, if anything lets it.
+  await new Promise<void>(done => setTimeout(done, 100))
+  release()
+  await first
+  await until(async () => (await pane.find({ type: 'Text', text: /switched off/ })) !== undefined)
+  expect((await pane.find({ type: 'Text', text: /switched off/ })) !== undefined).toBe(true)
+  expect(`${checks} ${most}`).toBe('2 1')
+  await pane.unmount()
+})
+
+test('the band says when a later check fails', async ($, on) => {
+  let isBroken = false
+  on('clock.now', () => ({ value: 0 }))
+  on('process.run', () => (isBroken ? { value: { ...answer('').value, exitCode: 2, stderr: 'boom' } } : answer(FOUND)))
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await pane.press({ key: 'refresh' })
+  await pane.unmount()
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await band.find({ type: 'Text', text: /Check failed/ })).toBe(undefined)
+  isBroken = true
+  await band.press({ key: 'band-refresh' })
+  expect((await band.find({ type: 'Text', text: /Check failed/ })) !== undefined).toBe(true)
+  await band.unmount()
+})
+
+for (const [name, surfaces, isHidden, checks] of [
+  ['a shown band', ['terminal'], false, 1],
+  ['a hidden band', ['terminal'], true, 0],
+  ['no window, such as claude -p', [], false, 0],
+] as const) {
+  test(`the start checks the limits ${checks} times with ${name}`, async ($, on) => {
+    let ran = 0
+    on('session.surfaces', () => ({ value: surfaces }))
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('ui.panes', () => ({ value: [] }))
+    on('store.get', () => ({ value: isHidden }))
+    on('command.register', () => ({ value: { command: 'co-agent-limits' } }))
+    on('clock.now', () => ({ value: 0 }))
+    on('process.run', () => {
+      ran += 1
+      return answer(FOUND)
+    })
+    await $.session.start({ cwd: '/repo', surface: null, isInteractive: true })
+    const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    if (checks > 0) {
+      await until(async () => (await pane.find({ type: 'Text', text: /^Checked/ })) !== undefined)
+    }
+
+    expect(ran).toBe(checks)
+    await pane.unmount()
+  })
+}

@@ -23,12 +23,31 @@ const isReading = atom({ plugin: 'co-agent', key: 'isReading' } as const, false)
 const problem = atom({ plugin: 'co-agent', key: 'problem' } as const, '')
 const isBandHidden = atom({ plugin: 'co-agent', key: 'isBandHidden' } as const, false)
 
-async function refresh($: EngineInterface) {
-  if (await read($, isReading)) {
+// Set without a wait in between, so two checks never run at once.
+let isRunning = false
+let isAskedAgain = false
+
+/** `isChanged`: a check that is already running began before the change, so another follows it. */
+async function refresh($: EngineInterface, isChanged = false) {
+  if (isRunning) {
+    isAskedAgain ||= isChanged
     return
   }
 
-  await update($, isReading, () => true)
+  isRunning = true
+  try {
+    await update($, isReading, () => true)
+    do {
+      isAskedAgain = false
+      await check($)
+    } while (isAskedAgain)
+  } finally {
+    isRunning = false
+    await update($, isReading, () => false)
+  }
+}
+
+async function check($: EngineInterface) {
   try {
     const found: Omit<Limits, 'readAt'> = JSON.parse(await script($, ['limits', '--json']))
     const readAt = await $.clock.now()
@@ -36,8 +55,6 @@ async function refresh($: EngineInterface) {
     await update($, problem, () => '')
   } catch (error) {
     await update($, problem, () => `Could not read the limits: ${reason(error)}`)
-  } finally {
-    await update($, isReading, () => false)
   }
 }
 
@@ -61,7 +78,7 @@ async function change($: EngineInterface, choice: string) {
     return
   }
 
-  await refresh($)
+  await refresh($, true)
 }
 
 async function uninstall($: EngineInterface) {
@@ -85,7 +102,7 @@ async function open($: EngineInterface) {
 }
 
 /** Called at the start, after a reply and after a change. No timer, so an idle session does nothing. */
-export async function refreshIfShown($: EngineInterface, maxAge = STALE) {
+export async function refreshIfShown($: EngineInterface, isChanged = false) {
   // A worker or a `claude -p` run draws nowhere, so it never pays for a check.
   if ((await $.session.surfaces()).length === 0) {
     return
@@ -93,8 +110,8 @@ export async function refreshIfShown($: EngineInterface, maxAge = STALE) {
 
   const isOpen = !(await read($, isBandHidden)) || (await $.ui.panes()).some(pane => pane.id === PANE)
   const last = await read($, limits)
-  if (isOpen && (!last || (await $.clock.now()) - last.readAt >= maxAge)) {
-    void refresh($)
+  if (isOpen && (isChanged || !last || (await $.clock.now()) - last.readAt > STALE)) {
+    void refresh($, isChanged)
   }
 }
 
@@ -125,7 +142,7 @@ export const panel: Register = on => {
     const isHidden = (await $.store.get('isBandHidden')) === true
     await update($, isBandHidden, () => isHidden)
     // Changing a choice reloads this module, which can end the refresh that followed it.
-    await refreshIfShown($, 0)
+    await refreshIfShown($, true)
 
     return next(e)
   })
@@ -135,7 +152,7 @@ export const panel: Register = on => {
     if (band) {
       await $.store.set('isBandHidden', band === 'off')
       await update($, isBandHidden, () => band === 'off')
-      await refreshIfShown($)
+      await refreshIfShown($, band === 'on')
 
       return { text: band === 'off' ? 'The band is hidden. /co-agent-limits --band on brings it back.' : 'The band is on. It appears above the prompt once the limits are read.' }
     }
@@ -150,7 +167,7 @@ export const panel: Register = on => {
       try {
         const list = await script($, ['config', ...choices])
         if (choices.length > 0) {
-          await refreshIfShown($, 0)
+          await refreshIfShown($, true)
         }
 
         return { text: choices.length === 0 ? `${list}\n\n${USAGE}` : list }
@@ -170,16 +187,18 @@ export const panel: Register = on => {
 
     const { Box, Button, Text } = $.ui.resolve(e)
     const isBusy = await read($, isReading)
-    const shown = data.rows.filter(row => row.worker !== 'local' && row.state !== 'off' && row.windows.length > 0)
+    const error = await read($, problem)
+    const shown = data.rows.filter(row => row.worker !== 'local' && row.state !== 'off' && row.state !== 'missing')
 
     return (
       <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={2}>
         <Text color={data.saving ? 'warning' : 'success'}>● {data.saving ? 'Saving' : 'Normal'}</Text>
         {shown.map(row => (
           <Text key={row.worker} color={row.state === 'ok' ? undefined : COLORS[row.state]}>
-            {NAMES[row.worker] ?? row.worker} {Math.round(Math.max(...row.windows.map(w => w.used)))}%{row.state === 'low' || row.state === 'out' ? ' ⚠' : ''}
+            {NAMES[row.worker] ?? row.worker} {row.windows.length > 0 ? `${Math.floor(Math.max(...row.windows.map(w => w.used)))}%` : '?'}{row.state === 'low' || row.state === 'out' ? ' ⚠' : ''}
           </Text>
         ))}
+        {error !== '' && <Text color="error">Check failed, see Details</Text>}
         <Button key="band-refresh" plain label={isBusy ? 'Checking...' : 'Refresh'} onPress={() => refresh($)} />
         <Button key="band-details" plain label="Details" onPress={async () => void (await open($))} />
       </Box>
