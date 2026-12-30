@@ -10,6 +10,12 @@
   "repository": "https://github.com/Pharase/co-agent",
   "types": "./types/index.d.ts",
   "license": "MIT",
+  "mcpServers": {
+    "workers": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/mcp.mjs"]
+    }
+  },
   "keywords": ["agents", "delegation", "codex", "copilot", "antigravity", "codegpt", "ollama", "mcp", "team"],
   "userConfig": {
     "use_all": {
