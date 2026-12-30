@@ -43,7 +43,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   const { id, method, params } = req
   if (method === "notifications/cancelled") return running.get(params?.requestId)?.abort()
   if (id === undefined) return
-  if (method === "initialize") return send({ id, result: { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "co-agent", version: "0.6.1" } } })
+  if (method === "initialize") return send({ id, result: { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "co-agent", version: "0.7.0" } } })
   if (method === "ping") return send({ id, result: {} })
   if (method === "tools/list") return send({ id, result: { tools: TOOLS } })
   if (method !== "tools/call") return send({ id, error: { code: -32601, message: `method not found: ${method}` } })

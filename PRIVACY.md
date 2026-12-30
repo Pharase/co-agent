@@ -23,7 +23,7 @@ The limits check also asks GitHub (through `gh`) and Google (through `agy usage`
 
 - `~/.co-agent`: the last known usage percentages and reset times, and the times of CodeGPT jobs. No code, prompts or emails.
 - Your on/off choices, in Claude Code's settings.
-- The `/co-agent-limits` panel shows the email of each signed-in Claude account. It is read when the panel refreshes, is kept only in that session's panel data, and is not in the text Claude reads.
+- The `/co-agent-limits` panel shows the email of each signed-in Claude account. It is read when the band or the panel refreshes, is kept only in that session's panel data, and is not shown in the band or in the text Claude reads.
 - To read Codex's limits, Co-Agent opens Codex's latest session files on this computer and uses only the limit numbers and plan name.
 
 Co-Agent never reads or stores passwords or tokens.

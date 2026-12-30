@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 
-import { refreshIfOpen } from './panel'
+import { refreshIfShown } from './panel'
 import { LOW, limitsFile } from '../scripts/shared.mjs'
 
 export const saveAndNudge: Register = on => {
@@ -14,7 +14,7 @@ export const saveAndNudge: Register = on => {
       await $.fs.write(`${folder}/${limitsFile(config)}`, JSON.stringify({ savedAt: await $.clock.now(), windows }))
     }
 
-    await refreshIfOpen($)
+    await refreshIfShown($)
 
     return next(e)
   })

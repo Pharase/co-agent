@@ -48,9 +48,11 @@ Before every task, use the co-agent:team skill.
 
 ## Limits
 
-Before it hands out work, Claude checks what every agent has left. The check uses no quota. To see it yourself, open the panel with `/co-agent-limits`, or ask "show the co-agent limits" for the same numbers as text.
+Before it hands out work, Claude checks what every agent has left. The check uses no quota. To see it yourself, look at the band above your prompt, open the panel with `/co-agent-limits`, or ask "show the co-agent limits" for the same numbers as text.
 
-The panel shows, for each agent, the subscription, how much is used, and when it resets. For Claude A and Claude B it also shows the signed-in account. It refreshes after a reply when its numbers are more than 5 minutes old, or with **Refresh**. It needs a Claude Code version and window that support plugin panels.
+The band is one line with the highest use of each agent that is on, for example `● Normal  Claude A 4%  Codex 64%  Copilot 81% ⚠`. A `⚠` means 75% or more is used. **Refresh** checks again and **Details** opens the panel. `/co-agent-limits --band off` hides the band in every session, and `--band on` brings it back. Some windows may not show bands, such as the VS Code chat panel.
+
+The panel shows, for each agent, the subscription, how much is used, and when it resets. For Claude A and Claude B it also shows the signed-in account. The band and the panel refresh after a reply when their numbers are more than 5 minutes old, or with **Refresh**. They need a Claude Code version and window that support them.
 
 - The agent with the most left gets the job. One that has used 75% or more goes last, and one that is used up is skipped.
 - When **your own Claude account** reaches 75% of its 5-hour or weekly limit, a small hook adds a note to your prompt that only Claude sees. Claude then hands out everything it can and keeps to planning, security decisions and review.
