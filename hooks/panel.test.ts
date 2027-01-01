@@ -19,6 +19,8 @@ const PANE = {
 const row = { state: 'ok', plan: null, account: null, note: null, savedAt: null, windows: [] }
 const FOUND = {
   saving: true,
+  gap: 5,
+  balance: null,
   rows: [
     { ...row, worker: 'claude-a', state: 'low', plan: 'team', account: 'a@example.com', windows: [{ name: 'five_hour', used: 82, resets: '2026-12-29T18:10:00.000Z' }] },
     { ...row, worker: 'claude-b', state: 'unknown', plan: 'pro', account: 'b@example.com' },
@@ -38,6 +40,28 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     for (const text of [/Saving mode/, /^team plan$/, /^a@example\.com$/, /five hour: 82% used, resets/, /^pro plan$/, /^b@example\.com$/, /Limit unknown/, /plan not reported/, /not available/, /tiny:1, no limit/]) {
       expect(`${text} ${(await ui.find({ type: 'Text', text })) !== undefined}`).toBe(`${text} true`)
     }
+    for (const text of [/^Claude accounts$/, /^Other agents$/, /^Not in use$/]) {
+      expect(`${text} ${(await ui.find({ type: 'Text', text })) !== undefined}`).toBe(`${text} true`)
+    }
+    await ui.unmount()
+  })
+}
+
+for (const [choice, expected] of [['10', 'balance=10'], ['Off', 'balance=off'], ['7', 'balance=7'], ['', '']] as const) {
+  test(`Change balance accepts ${choice}`, async ($, on) => {
+    const ran: string[] = []
+    const data = { ...FOUND, saving: false, balance: { ahead: 'claude-a', name: 'five_hour', a: 10, b: 1 } }
+    on('clock.now', () => ({ value: 0 }))
+    on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => ({ result: { questions: e.questions, answers: { [e.questions[0]!.question]: choice } } }))
+    on('process.run', (_, e) => {
+      ran.push(e.argv.slice(2).join(' '))
+      return answer(data)
+    })
+    const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+    await ui.press({ key: 'refresh' })
+    expect((await ui.find({ type: 'Text', text: /^Claude A is ahead/ })) !== undefined).toBe(true)
+    await ui.press({ key: 'balance' })
+    expect(ran.filter(args => args.startsWith('config')).join()).toBe(expected && `config ${expected}`)
     await ui.unmount()
   })
 }
@@ -101,12 +125,12 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
       ...FOUND.rows.slice(1),
     ]
     on('clock.now', () => ({ value: 0 }))
-    on('process.run', () => answer({ saving: true, rows }))
+    on('process.run', () => answer({ saving: false, gap: 5, balance: { ahead: 'claude-a', name: 'five_hour', a: 81.6, b: 12 }, rows }))
     const pane = await $.ui.mount({ ...PANE, surface })
     await pane.press({ key: 'refresh' })
     await pane.unmount()
     const band = await $.ui.mount({ ...BAND, surface })
-    for (const text of [/Saving/, /Claude A 81% ⚠/, /Claude B \?/, /Antigravity 13%$/]) {
+    for (const text of [/Balancing/, /Claude A 81% ⚠/, /Claude B \?/, /Antigravity 13%$/]) {
       expect(`${text} ${(await band.find({ type: 'Text', text })) !== undefined}`).toBe(`${text} true`)
     }
 
@@ -214,6 +238,7 @@ test('the band says when a later check fails', async ($, on) => {
   await pane.press({ key: 'refresh' })
   await pane.unmount()
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await band.find({ type: 'Text', text: /Saving/ })) !== undefined).toBe(true)
   expect(await band.find({ type: 'Text', text: /Check failed/ })).toBe(undefined)
   isBroken = true
   await band.press({ key: 'band-refresh' })

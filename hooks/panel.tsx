@@ -15,10 +15,10 @@ const NAMES: Record<string, string> = {
   codegpt: 'CodeGPT',
   local: 'Local agent',
 }
-const USAGE = 'Turn agents on or off, for example:\n/co-agent-limits --config all=off\n/co-agent-limits --config codex=on copilot=off\nHide or show the band above the prompt:\n/co-agent-limits --band off'
+const USAGE = 'Turn agents on or off, for example:\n/co-agent-limits --config all=off\n/co-agent-limits --config codex=on copilot=off\nSet how many points Claude A and Claude B may be apart:\n/co-agent-limits --config balance=5\nHide or show the band above the prompt:\n/co-agent-limits --band off'
 const COLORS = { ok: 'success', low: 'warning', out: 'error', unknown: 'inactive', missing: 'inactive', off: 'inactive' } as const
 
-const limits = atom({ plugin: 'co-agent', key: 'limits' } as const, null, { shape: 'limits-1' })
+const limits = atom({ plugin: 'co-agent', key: 'limits' } as const, null, { shape: 'limits-2' })
 const isReading = atom({ plugin: 'co-agent', key: 'isReading' } as const, false)
 const problem = atom({ plugin: 'co-agent', key: 'problem' } as const, '')
 const isBandHidden = atom({ plugin: 'co-agent', key: 'isBandHidden' } as const, false)
@@ -136,7 +136,7 @@ const plan = (row: LimitRow) => {
 
 export const panel: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: PANE, description: 'Show what each co-agent worker has left, or switch agents on and off', argumentHint: '--config all=on|off | --band on|off' })
+    await $.command.register({ name: PANE, description: 'Show what each co-agent worker has left, or switch agents on and off', argumentHint: '--config all=on|off | --config balance=5 | --band on|off' })
     // A reload or restart can end a check half way.
     await update($, isReading, () => false)
     const isHidden = (await $.store.get('isBandHidden')) === true
@@ -192,7 +192,7 @@ export const panel: Register = on => {
 
     return (
       <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={2}>
-        <Text color={data.saving ? 'warning' : 'success'}>● {data.saving ? 'Saving' : 'Normal'}</Text>
+        <Text color={data.saving || data.balance ? 'warning' : 'success'}>● {data.saving ? 'Saving' : data.balance ? 'Balancing' : 'Normal'}</Text>
         {shown.map(row => (
           <Text key={row.worker} color={row.state === 'ok' ? undefined : COLORS[row.state]}>
             {NAMES[row.worker] ?? row.worker} {row.windows.length > 0 ? `${Math.floor(Math.max(...row.windows.map(w => w.used)))}%` : '?'}{row.state === 'low' || row.state === 'out' ? ' ⚠' : ''}
@@ -211,54 +211,75 @@ export const panel: Register = on => {
     const isBusy = await read($, isReading)
     const error = await read($, problem)
     const isTerminal = e.surface === 'terminal'
+    const active = data?.rows.filter(row => row.state !== 'off' && row.state !== 'missing') ?? []
+    const inactive = data?.rows.filter(row => row.state === 'off' || row.state === 'missing') ?? []
+    const accounts = active.filter(row => row.worker === 'claude-a' || row.worker === 'claude-b')
+    const others = active.filter(row => row.worker !== 'claude-a' && row.worker !== 'claude-b')
+    const draw = (row: LimitRow) => (
+      <Box key={row.worker} flexDirection="column">
+        <Box flexDirection="row" justifyContent="space-between" gap={1}>
+          <Box flexDirection="row" gap={1}><Text bold>{NAMES[row.worker] ?? row.worker}</Text><Text dimColor wrap="truncate-end">{plan(row)}</Text></Box>
+          {row.worker !== 'claude-a' && <Button key={`use-${row.worker}`} label="Turn off" onPress={() => change($, `${row.worker}=off`)} />}
+        </Box>
+        {row.account && <Text dimColor wrap="truncate-end">{row.account}</Text>}
+        {row.worker !== 'local' && row.windows.map(w => (
+          <Box key={w.name} flexDirection="column">
+            <Box width="100%" height={isTerminal ? 1 : 0.3} backgroundColor={isTerminal ? 'userMessageBackground' : 'promptBorder'}>
+              <Box width={`${Math.min(100, Math.round(w.used))}%`} height={isTerminal ? 1 : 0.3} backgroundColor={COLORS[row.state]} />
+            </Box>
+            <Text>{w.name.replace('_', ' ')}: {w.used}% used{w.resets ? `, resets ${when(w.resets)}` : ''}</Text>
+          </Box>
+        ))}
+        {row.worker === 'local' && row.windows.map(w => <Text>{w.name}, no limit</Text>)}
+        {row.windows.length === 0 && row.state === 'unknown' && <Text>Limit unknown</Text>}
+        {row.note && row.worker !== 'local' && <Text dimColor>{row.note}</Text>}
+        {row.worker === 'claude-b' && row.savedAt && <Text dimColor>as of {when(row.savedAt)}</Text>}
+      </Box>
+    )
+    const inactiveRow = (row: LimitRow) => (
+      <Box key={row.worker} flexDirection="column">
+        <Box flexDirection="row" justifyContent="space-between" gap={1}>
+          <Box flexDirection="row" gap={1}><Text bold>{NAMES[row.worker] ?? row.worker}</Text><Text dimColor wrap="truncate-end">{plan(row)}</Text></Box>
+          <Button
+            key={`use-${row.worker}`}
+            label={row.state === 'off' ? 'Turn on' : 'Turn off'}
+            onPress={() => change($, `${row.worker}=${row.state === 'off' ? 'on' : 'off'}`)}
+          />
+        </Box>
+        {row.state === 'missing' && row.note && <Text dimColor>{row.note}</Text>}
+      </Box>
+    )
+    const modeColor = data?.saving || data?.balance ? 'warning' : 'success'
 
     return (
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="row" justifyContent="space-between">
-          <Text dimColor>{isBusy ? 'Checking...' : data ? `Checked ${when(data.readAt)}` : 'Not checked yet'}</Text>
+          {data ? <Text color={modeColor}>● {data.saving ? 'Saving' : data.balance ? 'Balancing' : 'Normal'}</Text> : <Text> </Text>}
           <Button key="refresh" label="Refresh" onPress={() => refresh($)} />
         </Box>
+        <Text dimColor>{isBusy ? 'Checking...' : data ? `Checked ${when(data.readAt)}` : 'Not checked yet'}</Text>
         {error !== '' && <Text color="error">{error}</Text>}
         {data?.saving && <Text color="warning">Saving mode: Claude A is running low, so more work goes to the others.</Text>}
-        {data?.rows.map(row => (
-          <Box key={row.worker} flexDirection="column">
-            <Box flexDirection="row" justifyContent="space-between" gap={1}>
-              <Text bold>{NAMES[row.worker] ?? row.worker}</Text>
-              {row.worker !== 'claude-a' && (
-                <Button
-                  key={`use-${row.worker}`}
-                  label={row.state === 'off' ? 'Turn on' : 'Turn off'}
-                  onPress={() => change($, `${row.worker}=${row.state === 'off' ? 'on' : 'off'}`)}
-                />
-              )}
-            </Box>
-            <Text dimColor>{plan(row)}</Text>
-            {row.account && <Text dimColor wrap="truncate-end">{row.account}</Text>}
-            {row.worker !== 'local' &&
-              row.windows.map(w => (
-                <Box key={w.name} flexDirection="column">
-                  <Box width="100%" height={isTerminal ? 1 : 0.3} backgroundColor={isTerminal ? 'userMessageBackground' : 'promptBorder'}>
-                    <Box width={`${Math.min(100, Math.round(w.used))}%`} height={isTerminal ? 1 : 0.3} backgroundColor={COLORS[row.state]} />
-                  </Box>
-                  <Text>
-                    {w.name.replace('_', ' ')}: {w.used}% used{w.resets ? `, resets ${when(w.resets)}` : ''}
-                  </Text>
-                </Box>
-              ))}
-            {row.worker === 'local' && row.windows.map(w => <Text>{w.name}, no limit</Text>)}
-            {row.windows.length === 0 && row.state === 'unknown' && <Text>Limit unknown</Text>}
-            {row.note && row.state !== 'off' && (row.worker !== 'local' || row.state === 'missing') && <Text dimColor>{row.note}</Text>}
-            {row.worker === 'claude-b' && row.savedAt && <Text dimColor>as of {when(row.savedAt)}</Text>}
+        {!data?.saving && data?.balance && <Text>{data.balance.ahead === 'claude-a' ? 'Claude A is ahead, so more work goes to Claude B.' : 'Claude B is ahead, so it gets no new jobs for now.'}</Text>}
+        {accounts.length > 0 && <Text bold>Claude accounts</Text>}
+        {accounts.map(draw)}
+        {data?.rows.some(row => row.worker === 'claude-b' && row.state !== 'off' && row.state !== 'missing') && (
+          <Box flexDirection="row" justifyContent="space-between">
+            <Text>Balance gap: {data.gap === 0 ? 'off' : `${data.gap} points`}</Text>
+            <Button key="balance" label="Change" onPress={async () => {
+              const answer = await $.ui.ask('How many points apart may Claude A and Claude B be? Pick one, or type a number from 0 to 100 under Other.', ['3', '5', '10', 'Off']).catch(() => '')
+              if (answer !== '') await change($, `balance=${answer.trim().toLowerCase()}`)
+            }} />
           </Box>
-        ))}
-        {data && (
-          <Button
-            key="use-all"
-            label={data.rows.some(row => row.worker !== 'claude-a' && row.state !== 'off') ? 'Turn all off' : 'Turn all on'}
-            onPress={() => change($, `all=${data.rows.every(row => row.worker === 'claude-a' || row.state === 'off') ? 'on' : 'off'}`)}
-          />
         )}
-        <Button key="uninstall" label="Uninstall plugin" onPress={() => uninstall($)} />
+        {others.length > 0 && <Text bold>Other agents</Text>}
+        {others.map(draw)}
+        {inactive.length > 0 && <Text bold>Not in use</Text>}
+        {inactive.map(inactiveRow)}
+        <Box flexDirection="row" justifyContent="space-between">
+          {data && <Button key="use-all" label={data.rows.some(row => row.worker !== 'claude-a' && row.state !== 'off' && row.state !== 'missing') ? 'Turn all off' : 'Turn all on'} onPress={() => change($, `all=${data.rows.every(row => row.worker === 'claude-a' || row.state === 'off' || row.state === 'missing') ? 'on' : 'off'}`)} />}
+          <Button key="uninstall" label="Uninstall plugin" onPress={() => uninstall($)} />
+        </Box>
       </Box>
     )
   })

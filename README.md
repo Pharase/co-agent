@@ -23,7 +23,7 @@ You need [Claude Code](https://claude.com/claude-code), Node.js 20 or newer, and
 /co-agent:setup
 ```
 
-When you install it in a terminal, Claude Code shows an on/off choice for each agent. All start on. From a script: `claude plugin install co-agent@co-agent --config use_codex=false` (`use_copilot`, `use_antigravity`, `use_codegpt`, `use_claude_b`, `use_local`, or `use_all` for every agent at once).
+When you install it in a terminal, Claude Code shows an on/off choice for each agent. All start on. From a script: `claude plugin install co-agent@co-agent --config use_codex=false` (`use_copilot`, `use_antigravity`, `use_codegpt`, `use_claude_b`, `use_local`, or `use_all` for every agent at once). `balance_gap` sets how far apart the two Claude accounts may be (see [Balance](#balance-claude-a-and-claude-b)).
 
 `setup` checks which workers are installed and guides you through signing in to them.
 
@@ -52,7 +52,7 @@ Before it hands out work, Claude checks what every agent has left. The check use
 
 The band is one line with the highest use of each agent that is on, for example `● Normal  Claude A 4%  Codex 64%  Copilot 81% ⚠`. A `⚠` means 75% or more is used, and `?` means the number could not be read. In a narrow window it takes more lines. **Refresh** checks again and **Details** opens the panel. `/co-agent-limits --band off` hides the band and `--band on` brings it back; other windows that are already open follow after a restart. Some windows may not show bands, such as the VS Code chat panel.
 
-The panel shows, for each agent, the subscription, how much is used, and when it resets. For Claude A and Claude B it also shows the signed-in account. The band and the panel refresh after a reply when their numbers are more than 5 minutes old, or with **Refresh**. They need a Claude Code version and window that support them.
+The panel lists the two Claude accounts first, then the other agents, then the ones not in use. It shows, for each agent, the subscription, how much is used, and when it resets. For Claude A and Claude B it also shows the signed-in account. The band and the panel refresh after a reply when their numbers are more than 5 minutes old, or with **Refresh**. They need a Claude Code version and window that support them.
 
 - The agent with the most left gets the job. One that has used 75% or more goes last, and one that is used up is skipped.
 - When **your own Claude account** reaches 75% of its 5-hour or weekly limit, a small hook adds a note to your prompt that only Claude sees. Claude then hands out everything it can and keeps to planning, security decisions and review.
@@ -69,6 +69,23 @@ The panel shows, for each agent, the subscription, how much is used, and when it
 
 Antigravity and CodeGPT do not report a subscription name. A number that cannot be read shows as `unknown`. If you sign a Claude folder in to another account, its old number stays until the next reply. The account emails appear only in the panel, not in the text Claude reads. The last known numbers are kept in `~/.co-agent`, on your computer only.
 
+## Balance Claude A and Claude B
+
+When one Claude account has used over 5 points more than the other, new work goes to the one that used less, and the band says `● Balancing`. With Claude A at 10% and Claude B at 1%, Claude B gets every job it can do alone. When Claude B is ahead, it gets no new jobs until the gap is closed.
+
+To change the 5 points, press **Change** beside **Balance gap** in the `/co-agent-limits` panel, or type:
+
+```
+/co-agent-limits --config balance=10
+/co-agent-limits --config balance=off
+```
+
+- The same limits are compared: 5-hour with 5-hour, weekly with weekly. The one with the widest gap decides.
+- The gap is a target, not a hard stop. Claude A always uses some of its own limit to plan and review, and one big job can move a number by more than 5 points.
+- Claude B's number is from its last reply. If Claude B has never run, there is nothing to compare yet.
+- The numbers are percentages of each account's own plan, so 5 points of a bigger plan is more work.
+- From 75% on Claude A, saving mode takes over. A Claude B at 75% or more gets no extra work.
+
 ## Turn agents on or off
 
 Open `/co-agent-limits` and press **Turn off** or **Turn on** beside an agent, or type:
@@ -79,7 +96,7 @@ Open `/co-agent-limits` and press **Turn off** or **Turn on** beside an agent, o
 /co-agent-limits --config codex=on copilot=off
 ```
 
-`--config` alone lists who is on. `all` covers Claude B, Codex, Copilot, Antigravity, CodeGPT and the local agent; with all of them off, Claude works alone. The panel has a **Turn all off** button too. The change counts at once. An agent that is off gets no jobs: the plugin refuses them, even if Claude tries.
+`--config` alone lists who is on. `all` covers Claude B, Codex, Copilot, Antigravity, CodeGPT and the local agent; with all of them off, Claude works alone. It lists the balance gap too. The panel has a **Turn all off** button too. The change counts at once. An agent that is off gets no jobs: the plugin refuses them, even if Claude tries.
 
 ## Uninstall
 

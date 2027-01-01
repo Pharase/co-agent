@@ -8,7 +8,9 @@ export type LimitRow = {
   savedAt: number | null
   windows: LimitWindow[]
 }
-export type Limits = { saving: boolean; rows: LimitRow[]; readAt: number }
+/** `ahead` has used more than the allowed points above the other account, on the limit `name`. */
+export type Balance = { ahead: 'claude-a' | 'claude-b'; name: string; a: number; b: number }
+export type Limits = { saving: boolean; gap: number; balance: Balance | null; rows: LimitRow[]; readAt: number }
 
 declare module 'claude-code' {
   interface PluginState {
