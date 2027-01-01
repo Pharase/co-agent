@@ -3,8 +3,8 @@ import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readdirSync,
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { localModel } from "./local.mjs"
-import { dataFolder, output, turnedOff } from "./plugin.mjs"
-import { LOW, limitsFile } from "./shared.mjs"
+import { balanceGap, dataFolder, output, turnedOff } from "./plugin.mjs"
+import { balance, LOW, limitsFile } from "./shared.mjs"
 
 const DAY = 86_400_000
 
@@ -109,11 +109,24 @@ const JOBS = {
 }
 const ELSE = { run: "you", low: "you", mid: "a Claude subagent, else you", long: "a Claude subagent", question: "you" }
 
-/** Owners per kind of job: running low goes last, then most quota left first; missing, used-up and switched-off workers are left out. */
-export function routes(rows) {
+/** The Claude account that is too far ahead of the other, or null. */
+export function balanceOf(rows, gap = balanceGap(), now = Date.now()) {
+  const windows = (worker) => rows.find((r) => r.worker === worker)?.windows ?? []
+  return balance(windows("claude-a"), windows("claude-b"), gap, now)
+}
+
+/**
+ * Owners per kind of job: running low goes last, then most quota left first; missing, used-up and switched-off workers are left out.
+ * With a `lead` from balanceOf, Claude B goes first (after the free local agent), or gets nothing when it is the one ahead.
+ */
+export function routes(rows, lead = null) {
   const by = Object.fromEntries(rows.map((r) => [r.worker, r]))
-  return Object.fromEntries(Object.entries(JOBS).map(([job, workers]) => [job, workers.map((w) => by[w]).filter((r) => r && !["out", "missing", "off"].includes(r.state))
-    .sort((a, b) => (a.state === "low") - (b.state === "low") || (a.used ?? 50) - (b.used ?? 50)).map((r) => r.worker)]))
+  return Object.fromEntries(Object.entries(JOBS).map(([job, workers]) => {
+    const team = lead ? workers.filter((w) => w !== "claude-b") : workers
+    const order = team.map((w) => by[w]).sort((a, b) => (a?.state === "low") - (b?.state === "low") || (a?.used ?? 50) - (b?.used ?? 50))
+    if (lead?.ahead === "claude-a") order.splice(job === "run" ? order.length : 0, 0, by["claude-b"])
+    return [job, order.filter((r) => r && !["out", "missing", "off"].includes(r.state)).map((r) => r.worker)]
+  }))
 }
 
 const time = (iso) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
@@ -122,16 +135,18 @@ const ago = (ms) => { const min = Math.round((Date.now() - ms) / 60_000); return
 const isSaving = (rows) => rows.some((r) => r.worker === "claude-a" && ["low", "out"].includes(r.state))
 
 /** For the panel. Holds the account emails, which report() leaves out: Claude reads that text and writes briefs to other companies. */
-export const panelData = (rows) => ({ saving: isSaving(rows), rows: rows.map((r) => ({ worker: r.worker, state: r.state, plan: r.plan ?? null, account: r.account ?? null, note: r.note ?? null, savedAt: r.savedAt ?? null, windows: r.windows.map((w) => ({ name: w.name, used: w.used, resets: w.resets ?? null })) })) })
+export const panelData = (rows, gap = balanceGap()) => ({ saving: isSaving(rows), gap, balance: balanceOf(rows, gap), rows: rows.map((r) => ({ worker: r.worker, state: r.state, plan: r.plan ?? null, account: r.account ?? null, note: r.note ?? null, savedAt: r.savedAt ?? null, windows: r.windows.map((w) => ({ name: w.name, used: w.used, resets: w.resets ?? null })) })) })
 
-export function report(rows) {
-  const claude = rows.find((r) => r.worker === "claude-a"), order = routes(rows)
+export function report(rows, gap = balanceGap()) {
+  const claude = rows.find((r) => r.worker === "claude-a"), balanceLead = balanceOf(rows, gap), order = routes(rows, balanceLead)
   const lines = rows.map((r) => [r.worker.padEnd(12), r.state.padEnd(8),
     [r.plan && `${r.plan} plan`, r.windows.map((w) => `${w.name} ${w.used}% used${w.resets ? `, resets ${time(w.resets)}` : ""}`).join("; "), r.savedAt && ago(r.savedAt), r.note].filter(Boolean).join(" | ")].join(" ").trimEnd())
   const saving = isSaving(rows)
   return [...lines, "", "Owner by job, best first:", ...Object.entries(order).map(([job, w]) => `${job.padEnd(9)} ${[...w, ELSE[job]].join(" > ")}`), "",
     saving ? `SAVING MODE: this Claude account is at ${claude.used}%. Hand out every part a worker can do, even small ones. Give well-specified "high" parts to ${order.long[0] ?? "the best worker above"} and only review them. Keep planning, security decisions and the final review.`
-      : claude.state === "unknown" ? "Claude's own limit is not known yet: work as normal." : "NORMAL MODE: this Claude account has enough left."].join("\n")
+      : balanceLead?.ahead === "claude-a" ? `BALANCE MODE: this Claude account has used ${balanceLead.a}% of its ${balanceLead.name.replaceAll("_", " ")} limit and Claude B ${balanceLead.b}%; they should stay within ${gap} points. Give claude-b every job it can do alone, even ones you would do yourself. Keep planning, security decisions, the final review and what needs this conversation.`
+        : balanceLead?.ahead === "claude-b" ? `BALANCE MODE: Claude B has used ${balanceLead.b}% of its ${balanceLead.name.replaceAll("_", " ")} limit and this account ${balanceLead.a}%; they should stay within ${gap} points. Give claude-b nothing for now: do long jobs here or with a Claude subagent.`
+          : claude.state === "unknown" ? "Claude's own limit is not known yet: work as normal." : "NORMAL MODE: this Claude account has enough left."].join("\n")
 }
 
 /** find(worker) gives the CLI or null; claudeB() gives account B's config folder or throws. */

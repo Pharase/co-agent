@@ -6,7 +6,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { limits, routes } from '../scripts/limits.mjs'
-import { applyChoices, turnedOff, uninstall } from '../scripts/plugin.mjs'
+import { applyChoices, balanceGap, choose, readGap, turnedOff, uninstall } from '../scripts/plugin.mjs'
 
 const script = fileURLToPath(new URL('../scripts/co-agent.mjs', import.meta.url))
 function setup(t, pluginConfigs) {
@@ -41,9 +41,9 @@ test('a worker that is off is refused, gets no route, and is not even looked up'
   assert.ok(!looked.includes('codex')); assert.ok(!Object.values(routes(rows)).flat().includes('codex'))
 })
 
-function fakeClaude(dir, installed) {
+function fakeClaude(dir, installed, save = true) {
   const file = path.join(dir, 'claude.mjs'), log = path.join(dir, 'log.txt')
-  fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2); if (a[1] === 'list') console.log(${JSON.stringify(JSON.stringify(installed))}); else fs.appendFileSync(${JSON.stringify(log)}, a.join(' ') + '\\n')`)
+  fs.writeFileSync(file, `import fs from 'node:fs'; const a = process.argv.slice(2); if (a[1] === 'list') console.log(${JSON.stringify(JSON.stringify(installed))}); else if (a[1] === 'configure') { const values = fs.readFileSync(0, 'utf8'); fs.appendFileSync(${JSON.stringify(log)}, 'values:' + values + '\\n'); if (${save}) { const file = ${JSON.stringify(path.join(dir, 'settings.json'))}; const data = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { pluginConfigs: {} }; const options = data.pluginConfigs['co-agent@co-agent']?.options ?? {}; Object.assign(options, JSON.parse(values)); data.pluginConfigs['co-agent@co-agent'] = { options }; fs.writeFileSync(file, JSON.stringify(data)); } } else fs.appendFileSync(${JSON.stringify(log)}, a.join(' ') + '\\n')`)
   fs.mkdirSync(path.join(dir, 'home'))
   for (const f of ['claude-a.json', 'codegpt-uses.txt', 'mine.md']) fs.writeFileSync(path.join(dir, 'home', f), 'x')
   return { bin: { cmd: process.execPath, pre: [file], env: {} }, ran: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''), left: () => fs.readdirSync(path.join(dir, 'home')) }
@@ -74,4 +74,31 @@ test('choices apply left to right; anything unclear is refused', () => {
   assert.deepEqual([...applyChoices(['all=on'], new Set(six))].sort(), [...six].sort())
   assert.equal(applyChoices(['local=off'], none).size, 5)
   for (const wrong of ['codex', 'gemini=on', 'codex=maybe', 'claude-a=off', '=on']) assert.throws(() => applyChoices([wrong], none), /not understood/, wrong)
+})
+
+test('reads and validates balance choices', (t) => {
+  const dir = setup(t)
+  assert.equal(balanceGap(), 5)
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ pluginConfigs: { 'co-agent@co-agent': { options: { balance_gap: '12.5' } } } }))
+  assert.equal(balanceGap(), 12.5)
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ pluginConfigs: { 'co-agent@co-agent': { options: { balance_gap: 101 } } } }))
+  assert.equal(balanceGap(), 5)
+
+  assert.equal(readGap(['codex=on']), null)
+  assert.equal(readGap(['balance=10%']), 10)
+  assert.equal(readGap(['balance=10', 'BALANCE=0.5%', 'balance=off']), 0)
+  for (const wrong of ['balance=abc', 'balance=-1', 'balance=101', 'balance=', 'balance']) {
+    assert.throws(() => readGap([wrong]), /is not understood\. Use balance=<0 to 100> or balance=off/, wrong)
+  }
+})
+
+test('balance-only config saves only its value and confirms it was saved', async (t) => {
+  const dir = setup(t), plugin = [{ id: 'co-agent@co-agent', scope: 'user' }]
+  const c = fakeClaude(dir, plugin)
+  const text = await choose(c.bin, ['balance=10'])
+  assert.equal(c.ran(), 'values:{"balance_gap":"10"}\n')
+  assert.equal(text.split('\n').at(-1), 'balance 10')
+
+  const noSave = fakeClaude(setup(t), plugin, false)
+  await assert.rejects(choose(noSave.bin, ['balance=10']), /Claude Code did not save the choices/)
 })

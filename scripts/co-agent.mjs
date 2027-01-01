@@ -14,7 +14,7 @@ const HELP = `co-agent: run one job on one worker.
 
   node co-agent.mjs doctor [--ping]        which workers are installed (--ping: ask each one for a reply, uses a little quota)
   node co-agent.mjs limits                 what each worker has left and who should get which job (uses no quota)
-  node co-agent.mjs config [all=off codex=on ...]   shows or changes who is on
+  node co-agent.mjs config [all=off codex=on ...]   shows or changes who is on; balance=<0 to 100> sets balance mode (or balance=off)
   node co-agent.mjs uninstall --yes        removes the plugin, its settings and the saved limits
   node co-agent.mjs run <worker> --cwd <dir> --brief <file> [options]
 

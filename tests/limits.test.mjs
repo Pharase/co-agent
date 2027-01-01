@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { countCodegpt, limits, panelData, report, routes, saveClaudeLimits, verdict } from '../scripts/limits.mjs'
+import { balanceOf, countCodegpt, limits, panelData, report, routes, saveClaudeLimits, verdict } from '../scripts/limits.mjs'
+import { balance } from '../scripts/shared.mjs'
 
 const row = (worker, state, used) => ({ worker, state, used, windows: [] })
 const TEAM = [row('claude-a', 'ok', 10), row('claude-b', 'ok', 5), row('codex', 'ok', 60), row('copilot', 'ok', 20), row('antigravity', 'ok', 30), row('codegpt', 'ok', 0), row('local', 'ok', 0)]
@@ -18,6 +19,20 @@ test('the fullest window decides; a window past its reset is empty', () => {
   assert.equal(verdict([], now).state, 'unknown')
 })
 
+test('Claude balance compares matching live windows and leaves equality at the gap alone', () => {
+  const now = Date.parse('2026-12-29T12:00:00Z'), window = (name, used, resets = null) => ({ name, used, resets })
+  assert.equal(balance([window('five_hour', 10)], [window('five_hour', 5)], 5, now), null)
+  assert.deepEqual(balance([window('five_hour', 10.1)], [window('five_hour', 5)], 5, now), { ahead: 'claude-a', name: 'five_hour', a: 10.1, b: 5 })
+  assert.equal(balance([window('five_hour', 10.3)], [window('five_hour', 5.3)], 5, now), null)
+  assert.deepEqual(balance([window('five_hour', 5)], [window('five_hour', 10.1)], 5, now), { ahead: 'claude-b', name: 'five_hour', a: 5, b: 10.1 })
+  assert.equal(balance([window('five_hour', 20)], [window('seven_day', 0)], 5, now), null)
+  assert.deepEqual(balance([window('five_hour', 90, '2026-12-29T11:00:00Z')], [window('five_hour', 6)], 5, now), { ahead: 'claude-b', name: 'five_hour', a: 0, b: 6 })
+  assert.equal(balance([window('five_hour', 75)], [window('five_hour', 0)], 5, now), null)
+  assert.equal(balance([window('five_hour', 20), window('seven_day', 74)], [window('five_hour', 80), window('seven_day', 10)], 5, now), null)
+  assert.equal(balance([window('five_hour', 20)], [window('five_hour', 0)], 0, now), null)
+  assert.deepEqual(balance([window('five_hour', 10), window('seven_day', 60)], [window('five_hour', 30), window('seven_day', 10)], 5, now), { ahead: 'claude-a', name: 'seven_day', a: 60, b: 10 })
+})
+
 test('routes: most left first, low last, out and missing dropped', () => {
   assert.deepEqual(routes(TEAM).mid, ['copilot', 'codex'])
   assert.deepEqual(routes(change('copilot', 'low', 80)).mid, ['codex', 'copilot'])
@@ -26,11 +41,32 @@ test('routes: most left first, low last, out and missing dropped', () => {
   assert.deepEqual(routes(change('codex', 'unknown', null)).mid, ['copilot', 'codex'])
 })
 
+test('balance leads routes and report in either direction', () => {
+  const rowsWith = (a, b) => TEAM.map((r) => r.worker === 'claude-a' ? { ...r, used: a, windows: [{ name: 'five_hour', used: a }] }
+    : r.worker === 'claude-b' ? { ...r, used: b, windows: [{ name: 'five_hour', used: b }] } : r)
+  const aRows = rowsWith(20, 10), aLead = balanceOf(aRows, 5, 0), aRoutes = routes(aRows, aLead)
+  assert.equal(aLead.ahead, 'claude-a')
+  assert.equal(panelData(aRows, 5).gap, 5)
+  assert.deepEqual(panelData(aRows, 5).balance, aLead)
+  assert.deepEqual(aRoutes.run, ['local', 'claude-b'])
+  for (const job of ['low', 'mid', 'long', 'question']) assert.equal(aRoutes[job][0], 'claude-b')
+  for (const state of ['out', 'missing', 'off']) assert.ok(!Object.values(routes(change('claude-b', state, 100), aLead)).flat().includes('claude-b'))
+  assert.match(report(aRows, 5), /BALANCE MODE: this Claude account has used 20% of its five hour limit and Claude B 10%; they should stay within 5 points/)
+  assert.match(report(aRows, 5), /Give claude-b every job it can do alone/)
+
+  const bRows = rowsWith(10, 20), bLead = balanceOf(bRows, 5, 0), bRoutes = routes(bRows, bLead)
+  assert.equal(bLead.ahead, 'claude-b')
+  assert.ok(Object.values(bRoutes).every((workers) => !workers.includes('claude-b')))
+  assert.match(report(bRows, 5), /BALANCE MODE: Claude B has used 20% of its five hour limit and this account 10%; they should stay within 5 points/)
+  assert.match(report(bRows, 5), /Give claude-b nothing for now/)
+  assert.equal(balanceOf([rowsWith(20, 10)[0]], 5, 0), null)
+})
+
 test('saving mode only when Claude A is low or out', () => {
-  assert.match(report(TEAM), /NORMAL MODE/)
-  assert.match(report(change('claude-a', 'low', 80)), /SAVING MODE.*80%.*claude-b/)
-  assert.match(report(change('claude-a', 'out', 100)), /SAVING MODE/)
-  assert.match(report(change('claude-a', 'unknown', null)), /not known yet/)
+  assert.match(report(TEAM, 5), /NORMAL MODE/)
+  assert.match(report(change('claude-a', 'low', 80), 5), /SAVING MODE.*80%.*claude-b/)
+  assert.match(report(change('claude-a', 'out', 100), 5), /SAVING MODE/)
+  assert.match(report(change('claude-a', 'unknown', null), 5), /not known yet/)
 })
 
 test('reads saved Claude limits, Codex sessions and counted CodeGPT uses; Claude A and B stay apart', async (t) => {
@@ -55,8 +91,8 @@ test('reads saved Claude limits, Codex sessions and counted CodeGPT uses; Claude
   assert.equal(by['claude-a'].used, 80); assert.equal(by['claude-a'].state, 'low')
   assert.equal(by['claude-b'].used, 3)
   assert.deepEqual([by['claude-a'].plan, by['claude-a'].account, by['claude-b'].plan, by['claude-b'].account], ['max', 'a@example.com', 'pro', 'b@example.com'])
-  assert.equal(panelData(rows).rows[1].account, 'b@example.com')
-  assert.match(report(rows), /pro plan/); assert.doesNotMatch(report(rows), /@example\.com/) // Claude reads this text
+  assert.equal(panelData(rows, 5).rows[1].account, 'b@example.com')
+  assert.match(report(rows, 5), /pro plan/); assert.doesNotMatch(report(rows, 5), /@example\.com/) // Claude reads this text
   assert.equal(by.codex.used, 55); assert.equal(by.codex.windows[0].name, '5-hour')
   assert.equal(by.codegpt.used, 40); assert.equal(by.copilot.state, 'missing')
 })

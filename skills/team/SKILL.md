@@ -30,9 +30,11 @@ Before handing out work, call `worker_status` (or run `node "${CLAUDE_PLUGIN_ROO
 
 - **What each worker has left.** `low` = 75% or more used, `out` = nothing left, `unknown` = could not be read, so it may still work, `off` = the user switched it off: never use it, not even by calling its CLI yourself, and never switch it back on: no `config` command, no settings edit. Do not give a big job to a `low` worker.
 - **Owner by job, best first.** Take the first one that fits. This order beats the table below, because it counts what is left.
-- **NORMAL or SAVING MODE** for your own account.
+- **NORMAL, BALANCE or SAVING MODE** for your own account.
 
 **Saving mode** (your account is at 75% or more): hand out every part a worker can do, even small ones you would normally do yourself. Turn `high` parts into a precise spec and give them to `claude-b`, or the best worker left. Keep only planning, security decisions and review. Read diffs, not whole files, and keep replies short. Tell the user once that you are saving their limit.
+
+**Balance mode** (your account and `claude-b` are further apart than the user's gap, 5 points unless they changed it): follow the mode line. When you are ahead, give `claude-b` every job it can do alone, whatever its tag, except design and security; keep planning, review and what needs this conversation. When `claude-b` is ahead, give it nothing until a new check shows the gap is closed. Only the user changes the gap.
 
 The user can open the same numbers as a panel with `/co-agent-limits`. It also shows the signed-in Claude accounts; never put those in a brief.
 

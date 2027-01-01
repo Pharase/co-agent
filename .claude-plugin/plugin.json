@@ -1,7 +1,7 @@
 {
   "name": "co-agent",
   "displayName": "Co-Agent",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Claude leads a team: it splits the task, hands parts to Codex, GitHub Copilot, Antigravity, CodeGPT, a second Claude account and a local Ollama model, then reviews everything they return.",
   "author": {
     "name": "Pharase"
@@ -59,6 +59,14 @@
       "title": "Use Local agent (Ollama)",
       "description": "Runs given tests and builds. Free, stays on this computer.",
       "default": true
+    },
+    "balance_gap": {
+      "type": "number",
+      "title": "Balance Claude A and Claude B",
+      "description": "Points of usage the two Claude accounts may be apart before work goes to the one that used less. 0 = off.",
+      "default": 5,
+      "min": 0,
+      "max": 100
     }
   }
 }

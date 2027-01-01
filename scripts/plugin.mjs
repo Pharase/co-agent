@@ -3,6 +3,7 @@ import { spawn } from "node:child_process"
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { GAP } from "./shared.mjs"
 
 export const dataFolder = () => process.env.CO_AGENT_HOME || join(homedir(), ".co-agent")
 
@@ -22,16 +23,27 @@ export function output(cmd, args, env, timeout = 20_000, stdin = "") {
 
 const AGENTS = ["codex", "copilot", "antigravity", "codegpt", "claude-b", "local"]
 
-/** Workers the user switched off, at install or in the panel: Claude Code keeps both in its user settings. */
-export function turnedOff() {
+function pluginOptions() {
   const file = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "settings.json")
-  if (!existsSync(file)) return new Set()
+  if (!existsSync(file)) return {}
   let configs
   // Not ignored: an unreadable file must not switch a worker back on.
   try { configs = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")).pluginConfigs ?? {} } catch { throw new Error(`cannot read the worker choices in ${file}`) }
   const keys = Object.keys(configs).filter((k) => k === "co-agent" || k.startsWith("co-agent@"))
   const key = keys.find((k) => k.includes("@") && k !== "co-agent@inline") ?? keys[0] // the installed copy before a --plugin-dir one
-  const options = configs[key]?.options ?? {}
+  return configs[key]?.options ?? {}
+}
+
+/** Points the two Claude accounts may be apart; 0 is off. */
+export function balanceGap() {
+  const value = pluginOptions().balance_gap
+  const gap = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN
+  return Number.isFinite(gap) && gap >= 0 && gap <= 100 ? gap : GAP
+}
+
+/** Workers the user switched off, at install or in the panel: Claude Code keeps both in its user settings. */
+export function turnedOff() {
+  const options = pluginOptions()
   return new Set(AGENTS.filter((a) => options.use_all === false || options[`use_${a.replace("-", "_")}`] === false))
 }
 
@@ -40,24 +52,38 @@ export function applyChoices(parts, off) {
   const on = new Set(AGENTS.filter((a) => !off.has(a)))
   for (const part of parts) {
     const [, word = "", value] = /^([a-z_-]+)=(on|off|true|false)$/i.exec(part) ?? [], name = word.toLowerCase().replace("_", "-")
-    if (name !== "all" && !AGENTS.includes(name)) throw new Error(`"${part}" is not understood. Use <agent>=on or <agent>=off, with one of: all, ${AGENTS.join(", ")}`)
+    if (name !== "all" && !AGENTS.includes(name)) throw new Error(`"${part}" is not understood. Use <agent>=on or <agent>=off, with one of: all, ${AGENTS.join(", ")}; or balance=<0 to 100>`)
     for (const a of name === "all" ? AGENTS : [name]) /^(on|true)$/i.test(value) ? on.add(a) : on.delete(a)
   }
   return on
 }
 
+const isGap = (part) => /^balance(=|$)/i.test(part)
+
+/** Reads `balance=10` or `balance=off` (0); null without one. Throws when it is not understood. */
+export function readGap(parts) {
+  let gap = null
+  for (const part of parts.filter(isGap)) {
+    const [, value] = /^balance=(off|\d+(?:\.\d+)?)%?$/i.exec(part) ?? []
+    gap = /^off$/i.test(value) ? 0 : Number(value)
+    if (!(gap <= 100)) throw new Error(`"${part}" is not understood. Use balance=<0 to 100> or balance=off`)
+  }
+  return gap
+}
+
 /** Saves the choices with Claude Code's own command, into the settings the install screen writes. */
 export async function choose(claude, parts) {
-  const on = applyChoices(parts, turnedOff())
+  const gap = readGap(parts), choices = parts.filter((part) => !isGap(part)), on = applyChoices(choices, turnedOff())
   if (parts.length) {
     const plugin = (await installed(claude))[0]
     // Everything off: only the main switch, so the single choices are kept in the settings.
-    const values = on.size ? Object.fromEntries([["use_all", "true"], ...AGENTS.map((a) => [`use_${a.replace("-", "_")}`, String(on.has(a))])]) : { use_all: "false" }
+    const values = choices.length ? on.size ? Object.fromEntries([["use_all", "true"], ...AGENTS.map((a) => [`use_${a.replace("-", "_")}`, String(on.has(a))])]) : { use_all: "false" } : {}
+    if (gap !== null) values.balance_gap = String(gap)
     await output(claude.cmd, [...claude.pre, "plugin", "configure", plugin.id, "--values-stdin"], claude.env, 60_000, JSON.stringify(values))
     const now = turnedOff() // read back, so a choice that was not saved is never reported as saved
-    if (AGENTS.some((a) => now.has(a) === on.has(a))) throw new Error("Claude Code did not save the choices. Try /plugin configure co-agent@co-agent")
+    if ((choices.length && AGENTS.some((a) => now.has(a) === on.has(a))) || (gap !== null && balanceGap() !== gap)) throw new Error("Claude Code did not save the choices. Try /plugin configure co-agent@co-agent")
   }
-  return AGENTS.map((a) => `${on.has(a) ? "on " : "off"} ${a}`).join("\n")
+  return [...AGENTS.map((a) => `${on.has(a) ? "on " : "off"} ${a}`), `balance ${balanceGap() || "off"}`].join("\n")
 }
 
 async function installed(claude) {
